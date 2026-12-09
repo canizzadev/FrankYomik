@@ -71,11 +71,15 @@ endereço do servidor (IP do Mac no Tailscale, porta 8765), senha
 (`TRADUTOR_TOKEN`), idioma, botão liga/desliga e a lista de sites sem botão.
 
 Uso:
-- Tudo começa desligado. Em página com quadrinho aparece um botão discreto no
-  canto. Um toque traduz **da posição atual para baixo**: o que já foi lido fica
-  como está.
-- Com a tradução ligada, tocar no botão alterna entre original e traduzida.
-- O × desliga a tradução e esconde o botão naquele site, que entra na lista do
+- Tudo começa desligado. Em página com quadrinho aparece no canto uma chave
+  liga/desliga no estilo do iPhone (cinza, meio transparente). Para ligar,
+  **arraste** a bolinha para a direita: um toque solto não liga, para não gastar
+  tradução sem querer. A tradução começa **na página atual e vai para baixo**.
+  Logo depois aparece a opção de traduzir também o que já passou.
+- Ligada, a chave fica verde e bem apagada, com o progresso do capítulo na
+  bolinha. Um toque alterna entre original e traduzida; arrastar de volta
+  desliga.
+- O × desliga a tradução e esconde a chave naquele site, que entra na lista do
   menu. Buscadores, vídeo e redes sociais já ficam de fora.
 - Segurar o dedo em qualquer imagem mostra "Traduzir imagem", que traduz só
   aquela imagem. Segurar de novo enquanto o aviso está na tela abre o menu

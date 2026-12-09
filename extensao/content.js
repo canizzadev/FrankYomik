@@ -1,10 +1,11 @@
 // Tradutor de Manhwa — script da página.
 //
-// Tudo começa DESLIGADO. Em página com quadrinho (imagens altas) aparece um
-// botão discreto no canto:
-//   • toque no botão → traduz daqui pra baixo (o que já passou fica em inglês);
-//   • com a tradução ligada, toque → alterna original/traduzida;
-//   • × → desliga e esconde o botão neste site (vai pra lista do menu).
+// Tudo começa DESLIGADO. Em página com quadrinho (imagens altas) aparece uma
+// chave liga/desliga discreta no canto:
+//   • arrastar a bolinha p/ a direita → traduz a partir da página atual pra
+//     baixo (e oferece traduzir o que já passou); toque solto não liga;
+//   • ligada, toque → alterna original/traduzida; arrastar de volta → desliga;
+//   • × → desliga e esconde a chave neste site (vai pra lista do menu).
 // Segurar o dedo numa imagem qualquer → "Traduzir imagem" (só ela).
 // Segurar de novo enquanto o aviso está na tela → menu normal do Firefox.
 //
@@ -177,8 +178,10 @@
     if (m >= 0) return fila.splice(m, 1)[0];
     let melhor = -1, melhorDist = Infinity;
     fila.forEach((img, i) => {
-      const top = img.getBoundingClientRect().top;
-      const dist = top < -window.innerHeight ? 1e9 + Math.abs(top) : Math.max(0, top);
+      // a imagem que está na tela (mesmo com o começo já lá em cima) vem primeiro;
+      // depois as de baixo, pela distância; as que já ficaram pra trás por último
+      const r = img.getBoundingClientRect();
+      const dist = r.bottom <= 0 ? 1e9 + Math.abs(r.bottom) : Math.max(0, r.top);
       if (dist < melhorDist) { melhorDist = dist; melhor = i; }
     });
     return melhor < 0 ? null : fila.splice(melhor, 1)[0];
@@ -307,13 +310,19 @@
     }, 400);
   }
 
-  // ---------- botão flutuante ----------
-  // Desligado: círculo com balãozinho (toque = traduzir daqui pra baixo) + ×.
-  // Ligado: anel que fica verde conforme as páginas ficam prontas; toque =
-  // original/traduzida. Pronto → ✓ e fica bem apagadinho, mas continua ali.
+  // ---------- chave liga/desliga (estilo iPhone) ----------
+  // Desligada: trilho cinza, bolinha branca à esquerda (opacidade .5).
+  // Liga só ARRASTANDO a bolinha p/ a direita (toque solto não liga: evita
+  // gastar tradução sem querer). Ligada: verde e bem apagada (.25); a bolinha
+  // mostra o progresso do capítulo e ✓ quando termina. Toque com ela ligada =
+  // alterna original/traduzida. Arrastar de volta = desliga. × = esconde no site.
   const NS = "http://www.w3.org/2000/svg";
-  const R = 13, C = 2 * Math.PI * R;
-  let selo, pilula, anel, fundoAnel, trilho, arco, check, icone, fechar, timerSumir = null;
+  const R = 8, C = 2 * Math.PI * R;
+  const LARG = 54, ALT = 32, BOLA = 26, CURSO = LARG - BOLA - 6;
+  const OPAC_DESLIGADA = 0.5, OPAC_LIGADA = 0.25;
+  let selo, pilula, trilho, bola, arco, check, fechar, timerPilula = null;
+  let acaoPilula = null; // o que um toque na pílula faz
+  let pilulaFixa = false; // erro / modo original: fica até resolver
 
   function paginasCapitulo() {
     let total = 0, ok = 0;
@@ -332,58 +341,107 @@
     return e;
   }
 
+  function posicionarBola(x, animar) {
+    bola.style.transition = animar ? "transform .25s cubic-bezier(.3,.7,.4,1)" : "none";
+    bola.style.transform = `translateX(${x}px)`;
+  }
+
+  function pintarChave(animar = true) {
+    trilho.style.background = ativo ? "#34c759" : "rgba(120,120,128,.75)";
+    posicionarBola(ativo ? CURSO : 0, animar);
+  }
+
   function criarSelo() {
     if (selo) return;
     selo = document.createElement("div");
     Object.assign(selo.style, {
-      position: "fixed", right: "12px", bottom: "16px", zIndex: 2147483647,
-      cursor: "pointer", userSelect: "none", transition: "opacity .4s ease",
+      position: "fixed", right: "14px", bottom: "18px", zIndex: 2147483647,
+      display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px",
+      userSelect: "none", WebkitUserSelect: "none", transition: "opacity .4s ease",
       opacity: "0", pointerEvents: "none", WebkitTapHighlightColor: "transparent",
-    });
-    selo.addEventListener("click", (ev) => {
-      ev.preventDefault(); ev.stopPropagation();
-      if (!ativo) { ligar({ daquiPraBaixo: true }); return; }
-      if (ultimoErro) { ultimoErro = ""; reavaliarTudo(); atualizarSelo(); return; } // toque no erro = tentar de novo
-      mostrandoOriginal = !mostrandoOriginal;
-      aplicarTodas();
-      atualizarSelo();
     });
 
     pilula = document.createElement("div");
     Object.assign(pilula.style, {
-      font: "600 13px/1.2 system-ui, sans-serif", color: "#fff", padding: "8px 12px",
+      font: "600 13px/1.25 system-ui, sans-serif", color: "#fff", padding: "9px 13px",
       borderRadius: "999px", boxShadow: "0 2px 8px rgba(0,0,0,.35)", display: "none",
-      background: "rgba(20,20,24,.78)", maxWidth: "70vw",
+      background: "rgba(20,20,24,.85)", maxWidth: "72vw", cursor: "pointer",
+    });
+    pilula.addEventListener("click", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      const f = acaoPilula; esconderPilula();
+      if (f) f();
     });
 
-    anel = el("svg", { width: "40", height: "40", viewBox: "0 0 36 36" });
-    anel.style.display = "block";
-    fundoAnel = el("circle", { cx: "18", cy: "18", r: "17", fill: "rgba(20,20,24,.6)" });
-    trilho = el("circle", { cx: "18", cy: "18", r: String(R), fill: "none",
-      stroke: "rgba(255,255,255,.35)", "stroke-width": "3" });
-    arco = el("circle", { cx: "18", cy: "18", r: String(R), fill: "none", stroke: "#2ecc71",
-      "stroke-width": "3", "stroke-linecap": "round", "stroke-dasharray": String(C),
-      "stroke-dashoffset": String(C), transform: "rotate(-90 18 18)" });
-    arco.style.transition = "stroke-dashoffset .35s ease";
-    check = el("path", { d: "M11.5 18.5 l4.2 4.2 l8.3 -9", fill: "none", stroke: "#2ecc71",
-      "stroke-width": "3", "stroke-linecap": "round", "stroke-linejoin": "round" });
-    check.style.opacity = "0";
+    const linha = document.createElement("div");
+    linha.style.position = "relative";
+
+    trilho = document.createElement("div");
+    Object.assign(trilho.style, {
+      position: "relative", width: LARG + "px", height: ALT + "px", borderRadius: "999px",
+      boxShadow: "inset 0 0 0 1px rgba(0,0,0,.12)", transition: "background .25s ease",
+      touchAction: "none", cursor: "pointer",
+    });
+    bola = document.createElement("div");
+    Object.assign(bola.style, {
+      position: "absolute", left: "3px", top: (ALT - BOLA) / 2 + "px", width: BOLA + "px",
+      height: BOLA + "px", borderRadius: "50%", background: "#fff",
+      boxShadow: "0 2px 5px rgba(0,0,0,.3)", display: "flex", alignItems: "center",
+      justifyContent: "center",
+    });
+    // progresso do capítulo dentro da bolinha (só aparece ligada)
+    const svg = el("svg", { width: "22", height: "22", viewBox: "0 0 22 22" });
+    arco = el("circle", { cx: "11", cy: "11", r: String(R), fill: "none", stroke: "#34c759",
+      "stroke-width": "2.5", "stroke-linecap": "round", "stroke-dasharray": String(C),
+      "stroke-dashoffset": String(C), transform: "rotate(-90 11 11)" });
+    arco.style.transition = "stroke-dashoffset .35s ease, opacity .25s ease";
+    check = el("path", { d: "M6.8 11.4 l2.9 2.9 l5.6 -6.1", fill: "none", stroke: "#34c759",
+      "stroke-width": "2.5", "stroke-linecap": "round", "stroke-linejoin": "round" });
     check.style.transition = "opacity .25s ease";
-    // ícone "traduzir": balão de fala com A
-    icone = el("g", {});
-    icone.appendChild(el("path", { d: "M9 11.5 h18 a2 2 0 0 1 2 2 v8 a2 2 0 0 1 -2 2 h-9 l-4 3.5 v-3.5 h-5 a2 2 0 0 1 -2 -2 v-8 a2 2 0 0 1 2 -2 z",
-      fill: "none", stroke: "#fff", "stroke-width": "1.8", "stroke-linejoin": "round" }));
-    const letra = el("text", { x: "18", y: "21.3", "text-anchor": "middle", fill: "#fff",
-      "font-size": "8.5", "font-weight": "700", "font-family": "system-ui, sans-serif" });
-    letra.textContent = "A";
-    icone.appendChild(letra);
-    anel.append(fundoAnel, trilho, arco, check, icone);
+    svg.append(arco, check);
+    bola.appendChild(svg);
+    trilho.appendChild(bola);
+
+    // arrastar: só muda o estado se a bolinha passar do meio do caminho
+    let inicioX = null, base = 0, arrastando = false;
+    trilho.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      inicioX = ev.clientX; base = ativo ? CURSO : 0; arrastando = false;
+      try { trilho.setPointerCapture(ev.pointerId); } catch (e) {}
+      mostrar();
+    });
+    trilho.addEventListener("pointermove", (ev) => {
+      if (inicioX === null) return;
+      const dx = ev.clientX - inicioX;
+      if (!arrastando && Math.abs(dx) < 6) return;
+      arrastando = true;
+      posicionarBola(Math.max(0, Math.min(CURSO, base + dx)), false);
+    });
+    const soltar = (ev) => {
+      if (inicioX === null) return;
+      const dx = ev.clientX - inicioX;
+      inicioX = null;
+      if (!arrastando) { tocar(); return; }
+      const pos = Math.max(0, Math.min(CURSO, base + dx));
+      const querLigada = pos > CURSO / 2;
+      if (querLigada && !ativo) ligar({ daquiPraBaixo: true });
+      else if (!querLigada && ativo) {
+        desligar();
+        // desligou de propósito: o próximo capítulo não liga sozinho
+        browser.runtime.sendMessage({ tipo: "sessao", acao: "desligar", host: HOST }).catch(() => {});
+      }
+      pintarChave();
+      atualizarSelo();
+    };
+    trilho.addEventListener("pointerup", soltar);
+    trilho.addEventListener("pointercancel", () => { inicioX = null; pintarChave(); });
+    trilho.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); });
 
     // × pequeno no canto (área de toque maior que o desenho)
     fechar = document.createElement("div");
     Object.assign(fechar.style, {
-      position: "absolute", left: "-14px", top: "-14px", width: "28px", height: "28px",
-      display: "flex", alignItems: "center", justifyContent: "center",
+      position: "absolute", left: "-15px", top: "-15px", width: "28px", height: "28px",
+      display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
     });
     const xis = document.createElement("div");
     Object.assign(xis.style, {
@@ -399,70 +457,106 @@
       browser.runtime.sendMessage({ tipo: "sessao", acao: "desligar", host: HOST }).catch(() => {});
       const { bloqueados = [] } = await browser.storage.local.get({ bloqueados: [] });
       if (!bloqueados.includes(HOST)) await browser.storage.local.set({ bloqueados: bloqueados.concat(HOST) });
-      // o storage.onChanged esconde o botão
+      // o storage.onChanged esconde a chave
     });
 
-    selo.append(pilula, anel, fechar);
+    linha.append(trilho, fechar);
+    selo.append(pilula, linha);
     document.documentElement.appendChild(selo);
+    pintarChave(false);
   }
 
-  function mostrar(opacidade) {
-    clearTimeout(timerSumir); timerSumir = null;
-    selo.style.opacity = String(opacidade);
+  // toque (sem arrastar)
+  function tocar() {
+    if (!ativo) {
+      // não liga: só ensina o gesto, com um empurrãozinho na bolinha
+      posicionarBola(8, true);
+      setTimeout(() => pintarChave(), 180);
+      return mostrarPilula("Arraste a bolinha → para traduzir", null, 2200);
+    }
+    if (ultimoErro) { ultimoErro = ""; reavaliarTudo(); return atualizarSelo(); }
+    mostrandoOriginal = !mostrandoOriginal;
+    aplicarTodas();
+    atualizarSelo();
+  }
+
+  function mostrarPilula(texto, acao, ms, fundo = "rgba(20,20,24,.85)", fixa = false) {
+    criarSelo();
+    clearTimeout(timerPilula); timerPilula = null;
+    pilula.textContent = texto;
+    pilula.style.background = fundo;
+    pilula.style.display = "block";
+    acaoPilula = acao;
+    pilulaFixa = fixa;
+    selo.style.opacity = "1";
     selo.style.pointerEvents = "auto";
+    if (ms) timerPilula = setTimeout(() => { esconderPilula(); atualizarSelo(); }, ms);
+  }
+
+  function esconderPilula() {
+    clearTimeout(timerPilula); timerPilula = null;
+    if (pilula) pilula.style.display = "none";
+    acaoPilula = null; pilulaFixa = false;
+  }
+
+  function mostrar() {
+    selo.style.pointerEvents = "auto";
+    selo.style.opacity = String(ativo ? OPAC_LIGADA : OPAC_DESLIGADA);
   }
 
   function esconder() {
     if (!selo) return;
-    clearTimeout(timerSumir); timerSumir = null;
+    esconderPilula();
     selo.style.opacity = "0";
     selo.style.pointerEvents = "none";
   }
 
-  function apagarDepois(ms, opacidade) {
-    if (timerSumir) return;
-    timerSumir = setTimeout(() => { timerSumir = null; selo.style.opacity = String(opacidade); }, ms);
-  }
-
-  function modoPilula(texto, fundo) {
-    anel.style.display = "none";
-    pilula.style.display = "block";
-    pilula.style.background = fundo;
-    pilula.textContent = texto;
-    mostrar(1);
+  // ligou no meio do capítulo: oferece traduzir também o que já passou
+  function oferecerAnteriores() {
+    const puladas = Array.from(document.images).filter((i) => estado.get(i)?.fase === "pulada");
+    if (!puladas.length) return;
+    mostrarPilula(`↑ Traduzir também o que já passou (${puladas.length})`, () => {
+      for (const img of puladas) {
+        if (estado.get(img)?.fase !== "pulada") continue;
+        estado.set(img, { fase: "nova" });
+        enfileirar(img);
+      }
+      atualizarSelo();
+    }, 6000);
   }
 
   function atualizarSelo() {
     if (!botaoPermitido || (!ativo && !temQuadrinho)) return esconder();
     criarSelo();
-    if (ativo && ultimoErro) return modoPilula("⚠ " + ultimoErro + " · toque p/ tentar de novo", "rgba(150,30,30,.88)");
-    if (ativo && mostrandoOriginal) return modoPilula("Original · toque p/ traduzir", "rgba(20,20,24,.78)");
-
-    pilula.style.display = "none";
-    anel.style.display = "block";
-    if (!ativo) {                 // esperando você tocar
-      icone.style.display = ""; trilho.style.display = "none"; arco.style.display = "none";
-      check.style.opacity = "0";
-      selo.title = "Traduzir daqui pra baixo";
-      return mostrar(0.5);
+    pintarChave();
+    if (ativo && ultimoErro) {
+      mostrarPilula("⚠ " + ultimoErro + " · toque p/ tentar de novo", () => {
+        ultimoErro = ""; reavaliarTudo(); atualizarSelo();
+      }, 0, "rgba(150,30,30,.9)", true);
+      return;
     }
-    icone.style.display = "none"; trilho.style.display = ""; arco.style.display = "";
-    selo.title = "Toque para alternar original/traduzida";
+    if (ativo && mostrandoOriginal) {
+      mostrarPilula("Original · toque p/ traduzir", () => {
+        mostrandoOriginal = false; aplicarTodas(); atualizarSelo();
+      }, 0, "rgba(20,20,24,.85)", true);
+      return;
+    }
+    if (pilulaFixa) esconderPilula();       // erro/original resolvido
+    if (pilula.style.display !== "none") return; // aviso temporário na tela: deixa terminar
+    mostrar();
+    if (!ativo) {
+      arco.style.opacity = "0"; check.style.opacity = "0";
+      trilho.title = "Arraste para traduzir daqui pra baixo";
+      return;
+    }
+    trilho.title = "Toque: original/traduzida · arraste p/ desligar";
     const { total, ok } = paginasCapitulo();
     const p = total ? Math.min(1, ok / total) : 1;
-    arco.setAttribute("stroke-dashoffset", String(C * (1 - p)));
     const pend = fila.length + (trabalhando ? 1 : 0);
-    if (p >= 1 && !pend) {
-      check.style.opacity = "1";
-      mostrar(0.5);
-      apagarDepois(1800, 0.25);   // tudo pronto: ✓ e fica bem apagado (segue na tela)
-    } else if (pend) {
-      check.style.opacity = "0";
-      mostrar(0.5);               // traduzindo: anel visível, discreto
-    } else {
-      check.style.opacity = "0";
-      apagarDepois(1500, 0.25);   // em dia com a leitura
-    }
+    const pronto = p >= 1 && !pend;
+    arco.setAttribute("stroke-dashoffset", String(C * (1 - p)));
+    arco.style.opacity = pronto ? "0" : "1";
+    check.style.opacity = pronto ? "1" : "0";
   }
 
   // ---------- segurar numa imagem → "Traduzir imagem" ----------
@@ -585,6 +679,7 @@
     reavaliarTudo();
     aplicarTodas();
     atualizarSelo();
+    if (daquiPraBaixo) oferecerAnteriores();
   }
 
   function desligar() {
