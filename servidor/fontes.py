@@ -564,7 +564,10 @@ def escolher(categoria: str, medidas: dict, caixa_alta: bool, idioma: str = "pt-
     def idioma_ok(n):  # acento que dá p/ montar não exclui; só letra-base faltando
         return idioma not in CHARS_IDIOMA or cobre(n, CHARS_IDIOMA[idioma])
 
-    principais = com_variante(CATEGORIAS.get(categoria) or CATEGORIAS["fala"])
+    # categoria sem nenhuma fonte instalada (ex.: fontes de scan que não vêm no
+    # repositório) → fontes livres de "reserva", nunca uma de terror/pincel por acaso
+    principais = (com_variante(CATEGORIAS.get(categoria) or CATEGORIAS["fala"])
+                  or com_variante(CATEGORIAS.get("reserva", [])))
     outras = com_variante([n for c in ["fala"] + list(CATEGORIAS) if c != categoria
                            for n in CATEGORIAS.get(c, [])])
     cands = ([n for n in principais if idioma_ok(n) and cobre(n, texto)]
