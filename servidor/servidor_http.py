@@ -48,7 +48,7 @@ if not os.environ.get("TRADUTOR_TOKEN"):
     os.environ["TRADUTOR_TOKEN"] = tok
 TOKEN = os.environ["TRADUTOR_TOKEN"]
 
-VERSAO = "0.3.1"  # mude quando o pipeline mudar → invalida o cache
+VERSAO = "0.3.2"  # mude quando o pipeline mudar → invalida o cache
 CACHE_MAX = 12          # tiras guardadas na memória (para rolar p/ cima/baixo sem retraduzir)
 VALIDADE_S = 3600       # cache e contexto somem depois de 1 h sem uso
 MAX_SERIES = 20         # glossários guardados (um por série)

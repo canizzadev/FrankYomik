@@ -9,7 +9,10 @@ import Vision
 from Foundation import NSData
 from PIL import Image
 
-IDIOMAS = ["en-US"]  # origem; dá pra incluir "ko-KR", "zh-Hans", "ja-JP"
+# Idioma de origem: None = detecção automática do Apple Vision (inglês,
+# japonês, chinês, coreano, francês, alemão, italiano, espanhol, russo...).
+# Texto japonês VERTICAL o Vision não lê: ver vertical.py.
+IDIOMAS: list[str] | None = None
 
 
 def _png_bytes(img: Image.Image) -> bytes:
@@ -27,7 +30,11 @@ def ler(img: Image.Image, idiomas: list[str] | None = None) -> list[dict]:
     req = Vision.VNRecognizeTextRequest.alloc().init()
     req.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
     req.setUsesLanguageCorrection_(True)
-    req.setRecognitionLanguages_(idiomas or IDIOMAS)
+    idiomas = idiomas or IDIOMAS
+    if idiomas:
+        req.setRecognitionLanguages_(idiomas)
+    else:
+        req.setAutomaticallyDetectsLanguage_(True)
     ok, _err = handler.performRequests_error_([req], None)
     if not ok:
         return []
@@ -59,7 +66,8 @@ def ler(img: Image.Image, idiomas: list[str] | None = None) -> list[dict]:
     return linhas
 
 
-def ler_regiao(img: Image.Image, bbox: list[int], margem: int = 8) -> dict:
+def ler_regiao(img: Image.Image, bbox: list[int], margem: int = 8,
+               idiomas: list[str] | None = None) -> dict:
     """OCR de uma região recortada (ampliada 2x se pequena). Junta as linhas."""
     x1, y1, x2, y2 = bbox
     W, H = img.size
@@ -68,7 +76,7 @@ def ler_regiao(img: Image.Image, bbox: list[int], margem: int = 8) -> dict:
     escala = 2 if max(recorte.size) < 400 else 1
     if escala > 1:
         recorte = recorte.resize((recorte.width * escala, recorte.height * escala), Image.LANCZOS)
-    linhas = ler(recorte)
+    linhas = ler(recorte, idiomas)
     texto = " ".join(l["texto"] for l in linhas).strip()
     conf = min((l["conf"] for l in linhas), default=0.0)
     for l in linhas:  # volta p/ coordenadas da tira

@@ -1,3 +1,4 @@
+globalThis.browser ??= globalThis.chrome; // Chrome: mesma API (com promessas no MV3)
 const $ = (id) => document.getElementById(id);
 const PADRAO = { servidor: "", token: "", idioma: "pt-BR", botao: true, bloqueados: [] };
 

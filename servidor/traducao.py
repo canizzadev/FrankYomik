@@ -31,6 +31,10 @@ NOMES_IDIOMA = {
     "zh-Hans": "简体中文",
     "ja": "日本語",
     "ko": "한국어",
+    "fr": "français",
+    "de": "Deutsch",
+    "it": "italiano",
+    "zh-Hant": "繁體中文",
 }
 
 MAX_GLOSSARIO_PEDIDO = 60   # termos do glossário mandados por pedido
@@ -38,7 +42,7 @@ MAX_TERMOS_NOVOS = 20       # termos novos aceitos por resposta
 MAX_LEN_TERMO = 60
 
 SISTEMA = """Você é tradutor profissional de manhwa/mangá (scanlation).
-Traduza cada item para {idioma}.
+Traduza cada item para {idioma}. O original pode estar em qualquer idioma (inglês, japonês, chinês, coreano, francês, alemão, italiano, espanhol...).
 Os textos vêm de OCR automático (pode haver letras trocadas, palavras faltando ou fora de ordem). Itens com "solto": true estão fora de balão (narração, placa, efeito sonoro ou possível falso positivo).
 
 Regras:
@@ -46,6 +50,7 @@ Regras:
 - Erros de OCR: se uma fala real ficou embaralhada ou com letras trocadas, deduza pelo contexto o texto pretendido e traduza esse. Não invente sentido para lixo.
 - Ruído: se o item claramente NÃO é texto (pedaço do desenho, textura, rabisco, letras aleatórias sem sentido nenhum), devolva "texto": "" (string vazia). Aí o original fica intacto. Na dúvida entre fala estranha e ruído, traduza.
 - Efeitos sonoros e onomatopeias: adapte para onomatopeias naturais em {idioma} (ex.: em português "BAM", "CRAC", "TUM", "VUSH", "Hã?!", "Hmpf"). Nunca deixe a onomatopeia em inglês/romanizada (nada de "THUD", "SLAM", "GASP"). Risadas, gemidos e gaguejos também no jeito do idioma ("H-Hã?", "Hahaha").
+- Nomes japoneses, chineses e coreanos: translitere (Hepburn sem macron, pinyin, romanização revisada), salvo grafia oficial já usada no glossário/contexto.
 - Nomes próprios, títulos e termos recorrentes: sempre a mesma grafia, seguindo o glossário e o contexto anterior. Honoríficos (-nim, -sama, -ssi, -dono, -kun...): adapte com naturalidade pelo tom/forma de tratamento ("senhor", "mestre", "Vossa Alteza") ou omita; não use possessivo forçado ("meu senhor" só se o original disser). Sem notas do tradutor, sem parênteses explicativos.
 - Mantenha reticências, "!!", "?!" e interrupções do original (escreva reticências como "...").
 - Seja conciso: o texto precisa caber no mesmo balão. Evite ficar muito mais longo que o original.

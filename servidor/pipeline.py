@@ -16,6 +16,7 @@ from desenho import desenhar, layout
 from estilo import analisar_todos
 from limpeza import limpar
 from ocr import ler, ler_regiao
+import vertical
 from ordem import ordenar
 from traducao import sem_marcas, traduzir_com_glossario
 
@@ -39,10 +40,18 @@ def _balao_de(caixa, baloes):
     return None
 
 
+def _sem_caixa(c: str) -> bool:
+    """Letra de escrita sem vogal/maiúscula à moda latina (CJK, kana, hangul, tailandês...)."""
+    return c.isalpha() and not c.isascii() and c.lower() == c.upper() and ord(c) > 0x2E7F
+
+
 def _texto_valido(t: str) -> bool:
+    if MARCA_DAGUA.search(t):
+        return False
     letras = [c for c in t if c.isalpha()]
-    return (len(letras) >= 2 and any(c.lower() in "aeiouy" for c in letras)
-            and not MARCA_DAGUA.search(t))
+    if sum(_sem_caixa(c) for c in letras) >= 1:  # japonês/chinês/coreano: sem regra de vogal
+        return len(letras) >= 1
+    return len(letras) >= 2 and any(c.lower() in "aeiouyäöüàâéèêëíîïóôúûùāēīōū" for c in letras)
 
 
 def _linhas_soltas(img: Image.Image, ocupadas: list[list[int]]) -> list[list[int]]:
@@ -121,6 +130,16 @@ def extrair_textos(img: Image.Image) -> list[dict]:
     textos = []
     for caixa, bb in blocos:
         o = ler_regiao(img, caixa)
+        if vertical.parece_vertical(caixa, o["linhas"]):
+            # coluna de japonês vertical: o Vision não lê → manga-ocr no balão todo
+            try:
+                tv = vertical.ler(img.crop(tuple(caixa)))
+            except Exception:
+                tv = ""
+            if tv and _escrita(tv):
+                cel, _ncol = vertical.celulas(img, caixa)
+                o = {"texto": tv, "conf": 1.0, "vertical": True,
+                     "linhas": [{"bbox": c, "angulo": 0.0} for c in cel]}
         if not o["texto"] or MARCA_DAGUA.search(o["texto"]) or not _texto_valido(o["texto"]):
             continue
         linhas = [l["bbox"] for l in o["linhas"]]
@@ -129,9 +148,46 @@ def extrair_textos(img: Image.Image) -> list[dict]:
             "bbox": _uniao([caixa] + linhas), "balao": bb,
             "texto": o["texto"], "linhas": linhas,
             "angulos": [l.get("angulo", 0.0) for l in o["linhas"]],
+            "vertical": bool(o.get("vertical")),
         })
+        if o.get("vertical"):
+            textos[-1]["n_linhas"] = 0  # tradução horizontal: o layout escolhe as linhas
+    _reler_fora_da_escrita(img, textos)
+    # scan já traduzida (texto em alfabeto latino): onomatopeia coreana/japonesa/
+    # chinesa solta no desenho fica como está (é arte, como faziam as versões antigas)
+    latinas = sum(1 for t in textos if not _escrita(t["texto"]))
+    if latinas and latinas * 2 >= len(textos):
+        textos = [t for t in textos if t["balao"] is not None or not _escrita(t["texto"])]
     # tira: de cima p/ baixo; página de mangá: quadros da direita p/ a esquerda
     return ordenar(textos, img)
+
+
+def _escrita(t: str) -> str | None:
+    """Idioma do Vision pela escrita do texto (só p/ japonês/coreano/chinês)."""
+    if any("\u3040" <= c <= "\u30ff" for c in t):
+        return "ja-JP"
+    if any("\uac00" <= c <= "\ud7af" or "\u1100" <= c <= "\u11ff" for c in t):
+        return "ko-KR"
+    if any("\u4e00" <= c <= "\u9fff" for c in t):
+        return "zh-Hans"
+    return None
+
+
+def _reler_fora_da_escrita(img: Image.Image, textos: list[dict]) -> None:
+    """Página em japonês/coreano/chinês: falas curtas que a detecção automática leu
+    como letras latinas (ex.: "コモナ!" em negrito → "JEt!") são lidas de novo
+    forçando o idioma da página."""
+    from collections import Counter
+    votos = Counter(e for e in (_escrita(t["texto"]) for t in textos) if e)
+    if not votos or sum(votos.values()) < max(2, len(textos) // 2):
+        return
+    idioma = votos.most_common(1)[0][0]
+    for t in textos:
+        if _escrita(t["texto"]) or len(t["texto"]) > 12:
+            continue
+        o = ler_regiao(img, t["bbox"], idiomas=[idioma])
+        if o["texto"] and _escrita(o["texto"]) and o["conf"] >= 0.3:
+            t["texto"] = o["texto"]
 
 
 def _lum(c) -> float:
@@ -211,7 +267,7 @@ def processar(img: Image.Image, idioma: str = "pt-BR",
         est["_sem_balao"] = x.get("balao") is None
         garantir_leitura(est, limpo, b)
         ang = est.get("angulo") or 0.0
-        plano = layout(inf["util"], tr, est, len(x.get("linhas") or []),
+        plano = layout(inf["util"], tr, est, x.get("n_linhas", len(x.get("linhas") or [])),
                        centro=((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), idioma=idioma, angulo=ang,
                        tinta=inf.get("letras") if x.get("balao") is None else None)
         if plano is None:
@@ -222,7 +278,7 @@ def processar(img: Image.Image, idioma: str = "pt-BR",
             area = np.zeros((h_, w_), np.uint8)
             area[max(0, b[1] - bh // 2):min(h_, b[3] + bh // 2),
                  max(0, b[0] - bw // 3):min(w_, b[2] + bw // 3)] = 255
-            plano = layout(area, tr, est, len(x.get("linhas") or []),
+            plano = layout(area, tr, est, x.get("n_linhas", len(x.get("linhas") or [])),
                            centro=((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), idioma=idioma, angulo=ang,
                        tinta=inf.get("letras") if x.get("balao") is None else None)
         if plano is None:

@@ -139,11 +139,17 @@ def analisar(arr: np.ndarray, texto: dict, info: dict, idioma: str = "pt-BR") ->
     tem_contorno = bool(np.linalg.norm(p - a) > 90 and np.linalg.norm(a - f) > 60 and fora_mistura > 45)
 
     alfa = [c for c in texto["texto"] if c.isalpha()]
-    caixa_alta = bool(alfa) and sum(c.isupper() for c in alfa) / len(alfa) > 0.9
+    # escrita sem maiúscula/minúscula (japonês, chinês, coreano...): não dá p/ usar
+    # a caixa como pista, e o traço denso dos ideogramas engana as medidas de
+    # pincel/impacto → trata como fala, salvo letra colorida de traço bem irregular
+    sem_caixa = bool(alfa) and sum(c.lower() == c.upper() for c in alfa) / len(alfa) > 0.5
+    caixa_alta = sem_caixa or (bool(alfa) and sum(c.isupper() for c in alfa) / len(alfa) > 0.9)
     colorida = (max(preench) - min(preench)) > 80
     vt = med["var_traco"]
 
-    if not caixa_alta:
+    if sem_caixa:
+        cat = "pincel" if (colorida and vt >= LIMIAR_PINCEL + 0.1) else "fala"
+    elif not caixa_alta:
         cat = "sistema"
     elif vt >= LIMIAR_PINCEL or (vt >= LIMIAR_PINCEL_COR and colorida):
         cat = "pincel"
@@ -162,6 +168,7 @@ def analisar(arr: np.ndarray, texto: dict, info: dict, idioma: str = "pt-BR") ->
         "cor": preench,
         "contorno": anel if tem_contorno else None,
         "caixa_alta": caixa_alta,
+        "sem_caixa": sem_caixa,
         "medidas": med,
         "angulo": angulo_bloco(T, texto),
         "solidez": _solidez(info.get("util"), texto.get("balao")),
@@ -211,12 +218,23 @@ def _pesos(estilos: list[dict], estado: dict) -> None:
     fala = [e for e in estilos if e["papel"] == "fala"]
     b_incl = _base(hist["incl"] + [e["medidas"]["incl"] for e in fala], BASE_PADRAO["incl"])
     b_esp = _base(hist["esp"] + [e["medidas"]["esp_rel"] for e in fala], BASE_PADRAO["esp"])
+    # japonês/chinês/coreano: inclinação dos ideogramas não indica itálico e a
+    # espessura só vale comparada com os próprios ideogramas da página
+    cjk = [e["medidas"]["esp_rel"] for e in fala if e.get("sem_caixa")]
+    b_esp_cjk = float(np.median(cjk)) if len(cjk) >= 3 else None
     ital_ant = grito_ant = False
     for e in estilos:
         if e["papel"] != "fala":
             e["peso"] = "regular"
             continue
         m = e["medidas"]
+        if e.get("sem_caixa"):
+            espinhoso = e.get("solidez", 1.0) < SOLIDEZ_ESPINHO
+            grito = (e["categoria"] == "impacto" or (b_esp_cjk is not None and espinhoso
+                                                     and m["esp_rel"] - b_esp_cjk >= GRITO_ENTRA))
+            e["peso"] = "negrito-italico" if grito else "regular"
+            grito_ant, ital_ant = grito, False
+            continue
         d_esp, d_incl = m["esp_rel"] - b_esp, m["incl"] - b_incl
         espinhoso = e.get("solidez", 1.0) < SOLIDEZ_ESPINHO
         grito = (e["categoria"] == "impacto"

@@ -1,3 +1,4 @@
+globalThis.browser ??= globalThis.chrome; // Chrome: mesma API (com promessas no MV3)
 // Tradutor de Manhwa — script da página.
 //
 // Tudo começa DESLIGADO. Em página com quadrinho (imagens altas) aparece uma

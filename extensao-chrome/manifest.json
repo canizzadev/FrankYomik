@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Tradutor de Manhwa",
+  "version": "0.3.3",
+  "description": "Traduz os balões de manhwa/mangá (ou qualquer imagem com texto) usando seu servidor pessoal.",
+  "icons": {
+    "48": "icones/48.png",
+    "96": "icones/96.png"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Tradutor de Manhwa",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icones/48.png",
+      "96": "icones/96.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
