@@ -71,16 +71,20 @@ endereço do servidor (IP do Mac no Tailscale, porta 8765), senha
 (`TRADUTOR_TOKEN`), idioma, botão liga/desliga e a lista de sites sem botão.
 
 Uso:
-- Tudo começa desligado. Em página com quadrinho aparece no canto uma chave
-  liga/desliga no estilo do iPhone (cinza, meio transparente). Para ligar,
-  **arraste** a bolinha para a direita: um toque solto não liga, para não gastar
-  tradução sem querer. A tradução começa **na página atual e vai para baixo**.
-  Logo depois aparece a opção de traduzir também o que já passou.
-- Ligada, a chave fica verde e bem apagada, com o progresso do capítulo na
-  bolinha. Um toque alterna entre original e traduzida; arrastar de volta
-  desliga.
-- O × desliga a tradução e esconde a chave naquele site, que entra na lista do
-  menu. Buscadores, vídeo e redes sociais já ficam de fora.
+- Tudo começa desligado. Em página com quadrinho aparece no canto inferior
+  esquerdo uma chave liga/desliga no estilo do iPhone (cinza, meio
+  transparente). Para ligar, **arraste** a bolinha para a direita: um toque
+  solto não liga, para não gastar tradução sem querer. A tradução começa **na
+  página atual e vai para baixo**. Logo depois aparece a opção de traduzir
+  também o que já passou.
+- Ligada, a chave fica verde e bem apagada. Uma borda verde em volta dela
+  cresce conforme as páginas ficam prontas, e enquanto traduz a chave fica um
+  pouco mais visível. Um toque alterna entre original e traduzida; arrastar de
+  volta desliga.
+- O × só esconde a chave naquela página. Para excluir um site, abra o menu da
+  extensão e toque em "Excluir este site da tradução automática" (pede
+  confirmação; dá para incluir de novo). Buscadores, vídeo e redes sociais já
+  ficam de fora.
 - Segurar o dedo em qualquer imagem mostra "Traduzir imagem", que traduz só
   aquela imagem. Segurar de novo enquanto o aviso está na tela abre o menu
   normal do Firefox.

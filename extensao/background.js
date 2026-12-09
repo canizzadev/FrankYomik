@@ -14,6 +14,10 @@ const PADRAO = {
 // do mesmo site já abrir traduzindo.
 const sessao = new Set();
 
+// Site da aba que está na tela agora (só o nome, só na memória): o menu da
+// extensão usa p/ oferecer "Excluir este site". Some ao fechar o Firefox.
+let siteAberto = null;
+
 async function config() {
   const c = await browser.storage.local.get(PADRAO);
   return { ...PADRAO, ...c };
@@ -73,6 +77,11 @@ browser.runtime.onMessage.addListener((msg) => {
     if (msg.acao === "desligar") sessao.delete(msg.host);
     return Promise.resolve(sessao.has(msg.host));
   }
+  if (msg.tipo === "aberto") {
+    siteAberto = { host: String(msg.host || ""), padrao: !!msg.padrao };
+    return Promise.resolve(true);
+  }
+  if (msg.tipo === "qualSite") return Promise.resolve(siteAberto);
   if (msg.tipo === "saude") {
     return saude().catch((e) => ({ ok: false, erro: String(e.message || e) }));
   }

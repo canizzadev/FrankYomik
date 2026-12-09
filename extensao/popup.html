@@ -25,10 +25,31 @@
   .linha button { flex: 1; background: rgba(127,127,127,.25); color: inherit; }
   #status { margin-top: 10px; font-size: 13px; min-height: 18px; }
   .ok { color: #1f8a4c; } .erro { color: #c0392b; }
+  #esteSite { display: none; padding: 12px; border-radius: 12px; background: rgba(127,127,127,.12); margin-bottom: 16px; }
+  #esteSite b { word-break: break-all; }
+  #esteSite small { display: block; opacity: .7; margin: 2px 0 10px; }
+  #excluirSite { width: 100%; background: transparent; color: #d93025; border: 1.5px solid #d93025; }
+  #excluirSite.incluir { color: #1f8a4c; border-color: #1f8a4c; }
+  #modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+           background: rgba(0,0,0,.55); padding: 24px; z-index: 10; }
+  #modal .card { background: Canvas; color: CanvasText; border-radius: 16px; padding: 20px; max-width: 340px;
+                 width: 100%; box-shadow: 0 10px 40px rgba(0,0,0,.4); text-align: center; }
+  #modal p { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  #modal small { display: block; opacity: .7; margin-bottom: 18px; }
+  #modal .botoes { display: flex; gap: 10px; }
+  #modal .botoes button { flex: 1; }
+  #cancelar { background: rgba(127,127,127,.25); color: inherit; }
+  #confirmar { background: #d93025; color: #fff; }
 </style>
 </head>
 <body>
   <h1>Tradutor de Manhwa</h1>
+
+  <div id="esteSite">
+    <div>Este site: <b id="nomeSite"></b></div>
+    <small id="situacaoSite"></small>
+    <button id="excluirSite">Excluir este site da tradução automática</button>
+  </div>
 
   <div class="site">
     <div><b>Chave nos sites</b><small>Arraste a chave do canto p/ traduzir da página atual pra baixo. Segure uma imagem p/ traduzir só ela.</small></div>
@@ -54,15 +75,26 @@
   <label for="token">Senha (TRADUTOR_TOKEN do .env)</label>
   <input id="token" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
 
-  <label for="bloqueados">Sites sem botão (um por linha)</label>
+  <label for="bloqueados">Sites excluídos (um por linha)</label>
   <textarea id="bloqueados" rows="4" placeholder="exemplo.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
-  <small class="dica">O × do botão adiciona o site aqui. Google, YouTube, redes sociais e buscadores já ficam de fora. Essa lista fica só no seu celular.</small>
+  <small class="dica">Nesses sites a chave não aparece. Google, YouTube, redes sociais e buscadores já ficam de fora. Essa lista fica só no seu celular.</small>
 
   <div class="linha">
     <button id="salvar">Salvar</button>
     <button id="testar">Testar conexão</button>
   </div>
   <div id="status"></div>
+
+  <div id="modal" role="dialog" aria-modal="true" aria-labelledby="perguntaModal">
+    <div class="card">
+      <p id="perguntaModal">Tem certeza que quer remover este site da tradução automática?</p>
+      <small id="detalheModal"></small>
+      <div class="botoes">
+        <button id="cancelar">Cancelar</button>
+        <button id="confirmar">Remover</button>
+      </div>
+    </div>
+  </div>
 
   <script src="popup.js"></script>
 </body>

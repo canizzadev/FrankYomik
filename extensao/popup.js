@@ -56,4 +56,68 @@ $("testar").addEventListener("click", async () => {
   else status(`Sem conexão: ${r?.erro || "servidor desligado?"} — o Mac está ligado e no Tailscale?`, "erro");
 });
 
+// ---------- "Este site": excluir / incluir de novo ----------
+let siteAtual = null;
+
+async function mostrarEsteSite() {
+  let info = null;
+  try { info = await browser.runtime.sendMessage({ tipo: "qualSite" }); } catch (e) {}
+  if (!info || !info.host) return;
+  siteAtual = info.host;
+  const { bloqueados = [] } = await browser.storage.local.get({ bloqueados: [] });
+  const naLista = bloqueados.includes(siteAtual);
+  $("nomeSite").textContent = siteAtual;
+  $("esteSite").style.display = "block";
+  const bt = $("excluirSite");
+  if (info.padrao) {
+    $("situacaoSite").textContent = "Já fica de fora por padrão (buscador, vídeo ou rede social).";
+    bt.style.display = "none";
+  } else if (naLista) {
+    $("situacaoSite").textContent = "Excluído: a chave não aparece aqui.";
+    bt.textContent = "Incluir de novo na tradução automática";
+    bt.className = "incluir";
+    bt.style.display = "";
+  } else {
+    $("situacaoSite").textContent = "A chave aparece aqui quando a página tem quadrinho.";
+    bt.textContent = "Excluir este site da tradução automática";
+    bt.className = "";
+    bt.style.display = "";
+  }
+}
+
+function abrirModal() {
+  $("detalheModal").textContent = `${siteAtual} vai para a lista de sites excluídos. Dá para desfazer aqui no menu.`;
+  $("modal").style.display = "flex";
+  $("cancelar").focus();
+}
+function fecharModal() { $("modal").style.display = "none"; }
+
+$("excluirSite").addEventListener("click", async () => {
+  if (!siteAtual) return;
+  const { bloqueados = [] } = await browser.storage.local.get({ bloqueados: [] });
+  if (bloqueados.includes(siteAtual)) {
+    // incluir de novo não gasta nada: sem confirmação
+    const nova = bloqueados.filter((s) => s !== siteAtual);
+    await browser.storage.local.set({ bloqueados: nova });
+    $("bloqueados").value = nova.join("\n");
+    status(`${siteAtual} incluído de novo.`, "ok");
+    return mostrarEsteSite();
+  }
+  abrirModal();
+});
+$("cancelar").addEventListener("click", fecharModal);
+$("modal").addEventListener("click", (ev) => { if (ev.target === $("modal")) fecharModal(); });
+$("confirmar").addEventListener("click", async () => {
+  fecharModal();
+  const { bloqueados = [] } = await browser.storage.local.get({ bloqueados: [] });
+  if (!bloqueados.includes(siteAtual)) {
+    const nova = bloqueados.concat(siteAtual);
+    await browser.storage.local.set({ bloqueados: nova });
+    $("bloqueados").value = nova.join("\n");
+  }
+  status(`${siteAtual} removido da tradução automática.`, "ok");
+  mostrarEsteSite();
+});
+
 iniciar();
+mostrarEsteSite();

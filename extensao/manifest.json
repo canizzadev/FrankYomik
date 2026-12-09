@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Tradutor de Manhwa",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Traduz os balões de manhwa/mangá (ou qualquer imagem com texto) usando seu servidor pessoal.",
   "icons": {
     "48": "icones/48.png",

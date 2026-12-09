@@ -5,7 +5,7 @@
 //   • arrastar a bolinha p/ a direita → traduz a partir da página atual pra
 //     baixo (e oferece traduzir o que já passou); toque solto não liga;
 //   • ligada, toque → alterna original/traduzida; arrastar de volta → desliga;
-//   • × → desliga e esconde a chave neste site (vai pra lista do menu).
+//   • × → só esconde a chave nesta página (excluir o site: menu da extensão).
 // Segurar o dedo numa imagem qualquer → "Traduzir imagem" (só ela).
 // Segurar de novo enquanto o aviso está na tela → menu normal do Firefox.
 //
@@ -315,12 +315,15 @@
   // Liga só ARRASTANDO a bolinha p/ a direita (toque solto não liga: evita
   // gastar tradução sem querer). Ligada: verde e bem apagada (.25); a bolinha
   // mostra o progresso do capítulo e ✓ quando termina. Toque com ela ligada =
-  // alterna original/traduzida. Arrastar de volta = desliga. × = esconde no site.
+  // alterna original/traduzida. Arrastar de volta = desliga. × = esconde a
+  // chave nesta página (a tradução segue como estava). Borda verde em volta da
+  // chave = progresso do capítulo; enquanto traduz, ela fica um pouco mais visível.
   const NS = "http://www.w3.org/2000/svg";
-  const R = 8, C = 2 * Math.PI * R;
   const LARG = 54, ALT = 32, BOLA = 26, CURSO = LARG - BOLA - 6;
-  const OPAC_DESLIGADA = 0.5, OPAC_LIGADA = 0.25;
-  let selo, pilula, trilho, bola, arco, check, fechar, timerPilula = null;
+  const OPAC_DESLIGADA = 0.5, OPAC_LIGADA = 0.25, OPAC_TRADUZINDO = 0.45;
+  const VERDE = "#34c759";
+  let selo, pilula, linha, trilho, bola, borda, bordaFundo, check, fechar, timerPilula = null;
+  let escondidaNaPagina = false;
   let acaoPilula = null; // o que um toque na pílula faz
   let pilulaFixa = false; // erro / modo original: fica até resolver
 
@@ -355,8 +358,8 @@
     if (selo) return;
     selo = document.createElement("div");
     Object.assign(selo.style, {
-      position: "fixed", right: "14px", bottom: "18px", zIndex: 2147483647,
-      display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px",
+      position: "fixed", left: "14px", bottom: "18px", zIndex: 2147483647,
+      display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "10px",
       userSelect: "none", WebkitUserSelect: "none", transition: "opacity .4s ease",
       opacity: "0", pointerEvents: "none", WebkitTapHighlightColor: "transparent",
     });
@@ -373,7 +376,7 @@
       if (f) f();
     });
 
-    const linha = document.createElement("div");
+    linha = document.createElement("div");
     linha.style.position = "relative";
 
     trilho = document.createElement("div");
@@ -389,18 +392,28 @@
       boxShadow: "0 2px 5px rgba(0,0,0,.3)", display: "flex", alignItems: "center",
       justifyContent: "center",
     });
-    // progresso do capítulo dentro da bolinha (só aparece ligada)
+    // ✓ dentro da bolinha quando o capítulo termina
     const svg = el("svg", { width: "22", height: "22", viewBox: "0 0 22 22" });
-    arco = el("circle", { cx: "11", cy: "11", r: String(R), fill: "none", stroke: "#34c759",
-      "stroke-width": "2.5", "stroke-linecap": "round", "stroke-dasharray": String(C),
-      "stroke-dashoffset": String(C), transform: "rotate(-90 11 11)" });
-    arco.style.transition = "stroke-dashoffset .35s ease, opacity .25s ease";
-    check = el("path", { d: "M6.8 11.4 l2.9 2.9 l5.6 -6.1", fill: "none", stroke: "#34c759",
+    check = el("path", { d: "M6.8 11.4 l2.9 2.9 l5.6 -6.1", fill: "none", stroke: VERDE,
       "stroke-width": "2.5", "stroke-linecap": "round", "stroke-linejoin": "round" });
     check.style.transition = "opacity .25s ease";
-    svg.append(arco, check);
+    check.style.opacity = "0";
+    svg.append(check);
     bola.appendChild(svg);
     trilho.appendChild(bola);
+
+    // borda de progresso em volta da chave inteira (cresce conforme as páginas ficam prontas)
+    const M = 5, W = LARG + 2 * M, H = ALT + 2 * M;
+    const contorno = el("svg", { width: String(W), height: String(H), viewBox: `0 0 ${W} ${H}` });
+    Object.assign(contorno.style, { position: "absolute", left: -M + "px", top: -M + "px",
+      pointerEvents: "none", overflow: "visible" });
+    const ret = { x: "1.5", y: "1.5", width: String(W - 3), height: String(H - 3), rx: String((H - 3) / 2),
+      fill: "none", "stroke-width": "2.5", pathLength: "100" };
+    bordaFundo = el("rect", { ...ret, stroke: "rgba(52,199,89,.25)" });
+    borda = el("rect", { ...ret, stroke: VERDE, "stroke-linecap": "round",
+      "stroke-dasharray": "100 100", "stroke-dashoffset": "100" });
+    borda.style.transition = "stroke-dashoffset .4s ease, opacity .25s ease";
+    contorno.append(bordaFundo, borda);
 
     // arrastar: só muda o estado se a bolinha passar do meio do caminho
     let inicioX = null, base = 0, arrastando = false;
@@ -440,7 +453,7 @@
     // × pequeno no canto (área de toque maior que o desenho)
     fechar = document.createElement("div");
     Object.assign(fechar.style, {
-      position: "absolute", left: "-15px", top: "-15px", width: "28px", height: "28px",
+      position: "absolute", right: "-18px", top: "-18px", width: "28px", height: "28px",
       display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
     });
     const xis = document.createElement("div");
@@ -450,17 +463,18 @@
     });
     xis.textContent = "×";
     fechar.appendChild(xis);
-    fechar.title = "Esconder neste site";
-    fechar.addEventListener("click", async (ev) => {
+    fechar.title = "Esconder a chave nesta página";
+    fechar.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    fechar.addEventListener("click", (ev) => {
       ev.preventDefault(); ev.stopPropagation();
-      desligar();
-      browser.runtime.sendMessage({ tipo: "sessao", acao: "desligar", host: HOST }).catch(() => {});
-      const { bloqueados = [] } = await browser.storage.local.get({ bloqueados: [] });
-      if (!bloqueados.includes(HOST)) await browser.storage.local.set({ bloqueados: bloqueados.concat(HOST) });
-      // o storage.onChanged esconde a chave
+      // só esconde a chave (a tradução continua como estava). Excluir o site é
+      // no menu da extensão, com confirmação — nunca por um toque sem querer.
+      escondidaNaPagina = true;
+      linha.style.display = "none";
+      mostrarPilula("Chave escondida nesta página. Para excluir o site: menu da extensão.", null, 3500);
     });
 
-    linha.append(trilho, fechar);
+    linha.append(contorno, trilho, fechar);
     selo.append(pilula, linha);
     document.documentElement.appendChild(selo);
     pintarChave(false);
@@ -499,9 +513,9 @@
     acaoPilula = null; pilulaFixa = false;
   }
 
-  function mostrar() {
+  function mostrar(traduzindo = false) {
     selo.style.pointerEvents = "auto";
-    selo.style.opacity = String(ativo ? OPAC_LIGADA : OPAC_DESLIGADA);
+    selo.style.opacity = String(!ativo ? OPAC_DESLIGADA : traduzindo ? OPAC_TRADUZINDO : OPAC_LIGADA);
   }
 
   function esconder() {
@@ -543,9 +557,10 @@
     }
     if (pilulaFixa) esconderPilula();       // erro/original resolvido
     if (pilula.style.display !== "none") return; // aviso temporário na tela: deixa terminar
-    mostrar();
+    if (escondidaNaPagina) return esconder();
     if (!ativo) {
-      arco.style.opacity = "0"; check.style.opacity = "0";
+      mostrar();
+      borda.style.opacity = "0"; bordaFundo.style.opacity = "0"; check.style.opacity = "0";
       trilho.title = "Arraste para traduzir daqui pra baixo";
       return;
     }
@@ -554,9 +569,10 @@
     const p = total ? Math.min(1, ok / total) : 1;
     const pend = fila.length + (trabalhando ? 1 : 0);
     const pronto = p >= 1 && !pend;
-    arco.setAttribute("stroke-dashoffset", String(C * (1 - p)));
-    arco.style.opacity = pronto ? "0" : "1";
+    borda.setAttribute("stroke-dashoffset", String(100 * (1 - p)));
+    borda.style.opacity = "1"; bordaFundo.style.opacity = "1";
     check.style.opacity = pronto ? "1" : "0";
+    mostrar(!pronto && pend > 0);
   }
 
   // ---------- segurar numa imagem → "Traduzir imagem" ----------
@@ -725,6 +741,14 @@
       if (ativo) reavaliarTudo();
     }
   });
+
+  function avisarAberto() {
+    if (document.visibilityState !== "visible") return;
+    browser.runtime.sendMessage({ tipo: "aberto", host: HOST, padrao: bloqueado([]) }).catch(() => {});
+  }
+  document.addEventListener("visibilitychange", avisarAberto);
+  window.addEventListener("focus", avisarAberto);
+  avisarAberto();
 
   lerConfig();
 })();
