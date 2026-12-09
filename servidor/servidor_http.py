@@ -1,6 +1,6 @@
 """Etapa 2d: servidor HTTP que a extensão chama.
 
-POST /traduzir?idioma=pt-BR&capitulo=<id>   corpo = bytes da imagem
+POST /traduzir?idioma=pt-BR&capitulo=<id>&serie=<id>   corpo = bytes da imagem
     → image/webp traduzida (cabeçalhos X-Tempo, X-Cache, X-Textos)
 GET  /saude                                  → estado, versão, fila
 
@@ -11,6 +11,12 @@ GET  /saude                                  → estado, versão, fila
   o servidor nunca vê o endereço do site. Sem registro de acessos.
 - Contexto por capítulo: balões anteriores do mesmo capítulo vão p/ o tradutor
   (só na memória, apagado em 1 h).
+- Estilo por série (fonte travada por papel, medidas da fala normal): só na
+  memória, mesmo limite/validade do glossário.
+- Glossário por série (nomes e termos recorrentes, origem → tradução): também
+  só na memória, poucas séries, poucos termos, some em 1 h sem uso. A série
+  chega como outro código (hash do endereço sem o número do capítulo); sem ele,
+  vale o do capítulo.
 - Autenticação: cabeçalho X-Token = TRADUTOR_TOKEN do .env.
 """
 from __future__ import annotations
@@ -42,9 +48,11 @@ if not os.environ.get("TRADUTOR_TOKEN"):
     os.environ["TRADUTOR_TOKEN"] = tok
 TOKEN = os.environ["TRADUTOR_TOKEN"]
 
-VERSAO = "0.2.1"  # mude quando o pipeline mudar → invalida o cache
+VERSAO = "0.3.1"  # mude quando o pipeline mudar → invalida o cache
 CACHE_MAX = 12          # tiras guardadas na memória (para rolar p/ cima/baixo sem retraduzir)
 VALIDADE_S = 3600       # cache e contexto somem depois de 1 h sem uso
+MAX_SERIES = 20         # glossários guardados (um por série)
+MAX_TERMOS = 200        # termos por série (sai o usado há mais tempo)
 MAX_BYTES = 40 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 
@@ -56,11 +64,50 @@ _trava = asyncio.Lock()
 _fila = 0
 _contextos: OrderedDict[str, tuple[float, list[tuple[str, str]]]] = OrderedDict()
 _cache: OrderedDict[str, tuple[float, bytes, int]] = OrderedDict()
+_glossarios: OrderedDict[str, tuple[float, OrderedDict[str, str]]] = OrderedDict()
+# estilo da série: fontes travadas por papel, medidas da fala, clima por capítulo (só RAM)
+_estilos: OrderedDict[str, tuple[float, dict]] = OrderedDict()
+
+
+def _estilo_serie(chave: str) -> dict:
+    if not chave:
+        return {}
+    est = _estilos[chave][1] if chave in _estilos else {}
+    _estilos[chave] = (time.time(), est)
+    _estilos.move_to_end(chave)
+    while len(_estilos) > MAX_SERIES:
+        _estilos.popitem(last=False)
+    return est
+
+
+def _codigo(v: str) -> str:
+    """Só aceita código opaco (hex até 64); nunca um endereço de site."""
+    v = (v or "").lower()
+    return v if len(v) <= 64 and all(c in "0123456789abcdef" for c in v) else ""
+
+
+def _guardar_termos(chave: str, novos: dict[str, str], usados: list[str]) -> None:
+    """Junta termos novos ao glossário da série (LRU de termos e de séries)."""
+    if not chave:
+        return
+    _, gl = _glossarios.get(chave, (0.0, OrderedDict()))
+    for o in usados:  # usados nesta página: ficam "frescos"
+        if o in gl:
+            gl.move_to_end(o)
+    for o, t in novos.items():
+        gl[o] = t
+        gl.move_to_end(o)
+    while len(gl) > MAX_TERMOS:
+        gl.popitem(last=False)
+    _glossarios[chave] = (time.time(), gl)
+    _glossarios.move_to_end(chave)
+    while len(_glossarios) > MAX_SERIES:
+        _glossarios.popitem(last=False)
 
 
 def _limpar_velhos():
     agora = time.time()
-    for d in (_cache, _contextos):
+    for d in (_cache, _contextos, _glossarios, _estilos):
         for k in [k for k, v in d.items() if agora - v[0] > VALIDADE_S]:
             del d[k]
 _pipeline = None
@@ -100,11 +147,12 @@ async def saude(req: Request):
 
 
 @app.post("/traduzir")
-async def traduzir(req: Request, idioma: str = "pt-BR", capitulo: str = ""):
+async def traduzir(req: Request, idioma: str = "pt-BR", capitulo: str = "", serie: str = ""):
     global _fila
     _checar(req)
-    if not all(c in "0123456789abcdef" for c in capitulo) or len(capitulo) > 64:
-        capitulo = ""  # só aceita código opaco; nunca um endereço de site
+    capitulo = _codigo(capitulo)
+    serie = _codigo(serie) or capitulo  # sem série: glossário vale só p/ o capítulo
+    chave_gl = f"{serie}|{idioma[:16]}" if serie else ""  # glossário é por idioma também
     dados = await req.body()
     if not dados or len(dados) > MAX_BYTES:
         raise HTTPException(413, "imagem vazia ou grande demais")
@@ -138,7 +186,10 @@ async def traduzir(req: Request, idioma: str = "pt-BR", capitulo: str = ""):
         async with _trava:
             t0 = time.time()
             ctx = _contextos[capitulo][1] if capitulo in _contextos else []
-            saida, meta = await asyncio.to_thread(_pipeline.processar, img, idioma, ctx)
+            gl = dict(_glossarios[chave_gl][1]) if chave_gl in _glossarios else {}
+            est = _estilo_serie(chave_gl)
+            est["capitulo"] = capitulo
+            saida, meta = await asyncio.to_thread(_pipeline.processar, img, idioma, ctx, gl, est)
             dt = time.time() - t0
     finally:
         _fila -= 1
@@ -148,6 +199,10 @@ async def traduzir(req: Request, idioma: str = "pt-BR", capitulo: str = ""):
         _contextos.move_to_end(capitulo)
         while len(_contextos) > 10:
             _contextos.popitem(last=False)
+    if chave_gl:
+        lidos = " ".join(t["texto"] for t in meta["textos"]).lower()
+        _guardar_termos(chave_gl, meta.get("termos_novos") or {},
+                        [o for o in gl if o.lower() in lidos])
 
     buf = io.BytesIO()
     saida.save(buf, format="WEBP", quality=88, method=4)

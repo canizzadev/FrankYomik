@@ -83,14 +83,25 @@ Uso:
 
 ## Fontes
 
-`servidor/fontes/catalogo.json` define as categorias (fala, pincel, impacto,
-sistema, terror). Para usar fontes próprias, coloque o `.ttf`/`.otf` na pasta,
-adicione o nome no catálogo e apague `fontes/perfis.json`. Fontes `.ttf/.otf`
-não vão para o git.
+`servidor/fontes/catalogo.json` define as categorias (fala, manuscrito, terror,
+impacto, sistema, pincel e reserva). Para usar fontes próprias, crie uma pasta
+`servidor/fontes/<Família>/` com os `.ttf`/`.otf` (regular, negrito, itálico e
+negrito-itálico são detectados sozinhos) e ponha o nome da família no catálogo.
+O cache de medidas (`perfis.json`) se refaz sozinho.
+
+- A escolha fica travada por série, só na memória: uma família para a fala
+  (itálico para pensamento e narração, negrito-itálico para grito e ênfase), no
+  máximo uma fonte de clima por capítulo e uma para janelas de sistema.
+- Letras acentuadas que a fonte não tem (ç, ã, ê...) são montadas com a letra
+  da própria fonte mais o acento.
+- Fontes e licenças de terceiros não vão para o git. Várias fontes de scan são
+  grátis só para uso não comercial.
 
 ## Créditos e licenças de terceiros
 
 - Detector: [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (Apache-2.0)
-- Remoção de texto: LaMa via [simple-lama-inpainting](https://github.com/enesmsahin/simple-lama-inpainting)
-- Fontes: Google Fonts (SIL OFL / Apache-2.0), baixadas pelo script
+- Remoção de texto: modelo [mayocream/lama-manga](https://huggingface.co/mayocream/lama-manga) (MIT), derivado do Big-LaMa (Suvorov et al., Apache-2.0). Arquitetura FFC, ajuste de tom, composição só nas letras e supressão de ringing adaptados de [MangaTranslator](https://github.com/meangrinch/MangaTranslator) (Apache-2.0)
+- Regras do prompt e glossário inspirados em [MangaTranslator](https://github.com/meangrinch/MangaTranslator) (Apache-2.0) e [DeepManga](https://github.com/a2ngell/DeepManga) (MIT)
+- Hifenização: [Pyphen](https://github.com/Kozea/Pyphen) (dicionários LibreOffice, GPL/LGPL/MPL)
+- Fontes livres: Google Fonts (SIL OFL / Apache-2.0), baixadas pelo script
 - Ideia e arquitetura de referência: FrankYomik (AGPL-3.0)

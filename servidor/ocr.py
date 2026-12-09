@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import math
 
 import Quartz  # noqa: F401  (registra tipos CoreGraphics)
 import Vision
@@ -18,7 +19,7 @@ def _png_bytes(img: Image.Image) -> bytes:
 
 
 def ler(img: Image.Image, idiomas: list[str] | None = None) -> list[dict]:
-    """Lê linhas de texto. Retorna [{texto, conf, bbox}] em pixels da imagem dada."""
+    """Lê linhas de texto. Retorna [{texto, conf, bbox, angulo}] em pixels da imagem dada."""
     w, h = img.size
     dados = _png_bytes(img.convert("RGB"))
     ns = NSData.dataWithBytes_length_(dados, len(dados))
@@ -41,10 +42,18 @@ def ler(img: Image.Image, idiomas: list[str] | None = None) -> list[dict]:
         y2 = (1 - bb.origin.y) * h
         x2 = x1 + bb.size.width * w
         y1 = y2 - bb.size.height * h
+        # ângulo da linha (graus, anti-horário na tela) pelos cantos de cima do
+        # quadrilátero que o Vision devolve (texto inclinado vem girado)
+        try:
+            tl, tr = obs.topLeft(), obs.topRight()
+            ang = math.degrees(math.atan2((tr.y - tl.y) * h, (tr.x - tl.x) * w))
+        except Exception:
+            ang = 0.0
         linhas.append({
             "texto": str(c.string()),
             "conf": round(float(c.confidence()), 3),
             "bbox": [int(x1), int(y1), int(x2), int(y2)],
+            "angulo": round(ang, 1),
         })
     linhas.sort(key=lambda l: (l["bbox"][1], l["bbox"][0]))
     return linhas

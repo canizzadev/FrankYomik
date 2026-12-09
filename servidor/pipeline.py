@@ -1,4 +1,8 @@
-"""Pipeline completo de uma tira: detectar → ler → traduzir → limpar → estilo → desenhar."""
+"""Pipeline completo de uma tira: detectar → ler → ordenar → traduzir → limpar → estilo → desenhar.
+
+Item que o tradutor marcou como ruído (OCR leu pedaço do desenho) sai de tudo:
+não é apagado nem desenhado, o original fica intacto.
+"""
 from __future__ import annotations
 
 import re
@@ -12,7 +16,8 @@ from desenho import desenhar, layout
 from estilo import analisar_todos
 from limpeza import limpar
 from ocr import ler, ler_regiao
-from traducao import traduzir
+from ordem import ordenar
+from traducao import sem_marcas, traduzir_com_glossario
 
 MARCA_DAGUA = re.compile(r"\b[\w-]+\s*\.\s*(com|net|org|io|gg|to)\b", re.I)
 
@@ -123,9 +128,10 @@ def extrair_textos(img: Image.Image) -> list[dict]:
             "tipo": "text_bubble" if bb else "text_free",
             "bbox": _uniao([caixa] + linhas), "balao": bb,
             "texto": o["texto"], "linhas": linhas,
+            "angulos": [l.get("angulo", 0.0) for l in o["linhas"]],
         })
-    textos.sort(key=lambda t: (t["bbox"][1], t["bbox"][0]))
-    return textos
+    # tira: de cima p/ baixo; página de mangá: quadros da direita p/ a esquerda
+    return ordenar(textos, img)
 
 
 def _lum(c) -> float:
@@ -162,7 +168,12 @@ def garantir_leitura(est: dict, limpo: np.ndarray, caixa: list[int]) -> None:
 
 
 def processar(img: Image.Image, idioma: str = "pt-BR",
-              contexto: list[tuple[str, str]] | None = None) -> tuple[Image.Image, dict]:
+              contexto: list[tuple[str, str]] | None = None,
+              glossario: dict[str, str] | None = None,
+              estilo_serie: dict | None = None) -> tuple[Image.Image, dict]:
+    """Traduz a imagem. glossario: termos da série (origem → tradução), só leitura;
+    os termos novos voltam em meta["termos_novos"]. estilo_serie: memória de
+    estilo da série (fontes travadas por papel etc.; alterada aqui; só RAM)."""
     img = img.convert("RGB")
     tempos = {}
     t = time.time()
@@ -170,26 +181,39 @@ def processar(img: Image.Image, idioma: str = "pt-BR",
     tempos["detectar_ler"] = time.time() - t
 
     t = time.time()
-    trads, uso = traduzir([x["texto"] for x in textos], idioma, contexto)
+    trads, uso, termos = traduzir_com_glossario(
+        [x["texto"] for x in textos], idioma, contexto, glossario,
+        soltos=[x.get("balao") is None for x in textos])
     tempos["traduzir"] = time.time() - t
+
+    # ruído (tradução vazia): fora de tudo, o original fica como está
+    ruido = [{"texto": x["texto"], "bbox": x["bbox"]} for x, tr in zip(textos, trads)
+             if not sem_marcas(tr).strip()]
+    pares = [(x, tr) for x, tr in zip(textos, trads) if sem_marcas(tr).strip()]
+    textos = [x for x, _ in pares]
+    trads = [tr for _, tr in pares]
 
     t = time.time()
     arr = np.array(img)
     limpo, infos = limpar(arr, textos)
-    estilos = analisar_todos(arr, textos, infos, idioma)
+    estilos = analisar_todos(arr, textos, infos, idioma, trads, estilo_serie)
     tempos["limpar_estilo"] = time.time() - t
 
     t = time.time()
     saida = Image.fromarray(limpo)
     falhas = 0
     for x, tr, inf, est in zip(textos, trads, infos, estilos):
-        x["traducao"] = tr
+        x["traducao"] = sem_marcas(tr)  # sem asteriscos (vai p/ contexto)
+        if x["traducao"] != tr:
+            x["enfase"] = tr
         x["estilo"] = {k: v for k, v in est.items() if k not in ("perfil_fonte", "_sem_balao")}
         b = x["bbox"]
         est["_sem_balao"] = x.get("balao") is None
         garantir_leitura(est, limpo, b)
+        ang = est.get("angulo") or 0.0
         plano = layout(inf["util"], tr, est, len(x.get("linhas") or []),
-                       centro=((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+                       centro=((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), idioma=idioma, angulo=ang,
+                       tinta=inf.get("letras") if x.get("balao") is None else None)
         if plano is None:
             # não coube nem com margem mínima: desenha numa área maior em volta
             # (melhor um pouco fora do balão do que um buraco vazio)
@@ -199,13 +223,15 @@ def processar(img: Image.Image, idioma: str = "pt-BR",
             area[max(0, b[1] - bh // 2):min(h_, b[3] + bh // 2),
                  max(0, b[0] - bw // 3):min(w_, b[2] + bw // 3)] = 255
             plano = layout(area, tr, est, len(x.get("linhas") or []),
-                           centro=((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+                           centro=((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), idioma=idioma, angulo=ang,
+                       tinta=inf.get("letras") if x.get("balao") is None else None)
         if plano is None:
             falhas += 1
             x["encaixe"] = "falhou"
             continue
-        x["encaixe"] = {"tamanho": plano["tamanho"], "linhas": plano["linhas"], "margem": plano["margem"]}
+        x["encaixe"] = {"tamanho": plano["tamanho"], "linhas": plano["linhas"], "margem": plano["margem"],
+                        "angulo": plano.get("angulo", 0.0), "hifen": plano.get("hifen", False)}
         desenhar(saida, plano, est)
     tempos["desenhar"] = time.time() - t
     return saida, {"textos": textos, "uso": uso, "tempos": {k: round(v, 2) for k, v in tempos.items()},
-                   "falhas_encaixe": falhas}
+                   "falhas_encaixe": falhas, "ruido": ruido, "termos_novos": termos}

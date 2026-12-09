@@ -1,6 +1,8 @@
 """Teste da etapa 2c-3: pipeline completo nas amostras, antes/depois.
 
-Uso: uv run python etapa2c3.py [idioma]
+Uso: uv run python etapa2c3.py [idioma] [--serie]
+  --serie: as amostras contam como a MESMA série e o mesmo capítulo (fontes
+  travadas, glossário e medidas da fala compartilhados, como no servidor)
 Grava ../saida/2c3/<nome>_traduzido.webp, <nome>_antes_depois.jpg, <nome>.json
 """
 from __future__ import annotations
@@ -17,12 +19,20 @@ RAIZ = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ / "saida" / "2c3"
 
 if __name__ == "__main__":
-    idioma = sys.argv[1] if len(sys.argv) > 1 else "pt-BR"
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    idioma = args[0] if args else "pt-BR"
+    serie = "--serie" in sys.argv
     SAIDA.mkdir(parents=True, exist_ok=True)
     contexto: list[tuple[str, str]] = []
+    glossario: dict[str, str] = {}
+    estilo_serie: dict | None = {"capitulo": "teste"} if serie else None
+    usadas: dict[str, set] = {}
     for arq in sorted((RAIZ / "amostras").glob("*.webp")):
         img = Image.open(arq).convert("RGB")
-        out, meta = processar(img, idioma, contexto)
+        out, meta = processar(img, idioma, contexto, glossario if serie else None,
+                              estilo_serie if serie else None)
+        if serie:
+            glossario.update(meta.get("termos_novos") or {})
         contexto += [(t["texto"], t["traducao"]) for t in meta["textos"]]
         out.save(SAIDA / f"{arq.stem}_traduzido.webp", quality=90)
         (SAIDA / f"{arq.stem}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1, default=str))
@@ -44,4 +54,9 @@ if __name__ == "__main__":
         print(f"{arq.name}: {meta['tempos']} falhas={meta['falhas_encaixe']}")
         for t in meta["textos"]:
             e = t["encaixe"]
-            print(f"   {t['estilo']['fonte']:<22} {t['estilo'].get('variante',''):<15} {e if e == 'falhou' else str(e['tamanho']) + ' m' + str(e.get('margem'))}  {t['traducao'][:50]}")
+            est = t['estilo']
+            usadas.setdefault(est.get('papel', '?'), set()).add(est['fonte'].split('/')[0])
+            print(f"   {est.get('papel', ''):<10} {est['fonte']:<32} {est.get('variante',''):<16} {e if e == 'falhou' else str(e['tamanho']) + ' m' + str(e.get('margem'))}  {t['traducao'][:50]}")
+    print("famílias por papel:", {p: sorted(f) for p, f in usadas.items()})
+    if estilo_serie is not None:
+        print("travadas na série:", estilo_serie.get("fontes"), "clima:", estilo_serie.get("clima_cap"))

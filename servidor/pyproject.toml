@@ -11,6 +11,7 @@ dependencies = [
     "pillow>=13.0.0",
     "pyobjc-framework-quartz>=13.1",
     "pyobjc-framework-vision>=13.1",
+    "pyphen>=0.19.0",
     "python-dotenv>=1.2.4",
     "torch>=2.15.0",
     "torchvision>=0.29.2",

@@ -25,12 +25,13 @@ async function baixar(url) {
   return await r.arrayBuffer();
 }
 
-async function traduzir({ url, capitulo }) {
+async function traduzir({ url, capitulo, serie }) {
   const c = await config();
   if (!c.servidor) throw new Error("configure o endereço do servidor no menu da extensão");
   if (!c.token) throw new Error("configure a senha (token) no menu da extensão");
   const bytes = await baixar(url);
-  const q = new URLSearchParams({ idioma: c.idioma, capitulo: capitulo || "" });
+  // só códigos (hash) do capítulo e da série; o endereço do site nunca sai daqui
+  const q = new URLSearchParams({ idioma: c.idioma, capitulo: capitulo || "", serie: serie || "" });
   const r = await fetch(`${c.servidor.replace(/\/$/, "")}/traduzir?${q}`, {
     method: "POST",
     headers: { "X-Token": c.token, "Content-Type": "application/octet-stream" },

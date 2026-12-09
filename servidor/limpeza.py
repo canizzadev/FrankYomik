@@ -7,9 +7,15 @@ Para cada região de texto:
 3. Apaga as letras:
    - fundo liso/degradê → OpenCV inpaint (rápido, perfeito em cor sólida);
    - fundo com textura/arte → LaMa (IA), só nas linhas de texto.
+4. Depois do LaMa: corrige o desvio suave de tom (medido nos pixels lisos em volta)
+   e cola o resultado só nas letras (dilatadas), com borda suavizada.
+
+Créditos: ajuste de tom, composição só nas letras e supressão de ringing de JPEG
+adaptados de MangaTranslator (Apache-2.0); modelo LaMa Manga = mayocream/lama-manga (MIT).
 """
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 
@@ -17,12 +23,29 @@ import cv2
 import numpy as np
 import torch
 
-LAMA = Path(__file__).resolve().parent.parent / "modelos" / "big-lama.pt"
+from lama_manga import LamaGerador, carregar as _carregar_manga
+
+MODELOS = Path(__file__).resolve().parent.parent / "modelos"
+LAMA = MODELOS / "big-lama.pt"          # LaMa genérico (TorchScript), mantido p/ voltar
+LAMA_MANGA = MODELOS / "lama-manga"     # config.json + lama-manga.safetensors
+# Qual LaMa usar: "manga" (padrão, ajustado p/ mangá) ou "big" (genérico antigo).
+# Para voltar: MANGA_LAMA=big no ambiente do servidor, ou troque o padrão aqui.
+LAMA_MODELO = os.environ.get("MANGA_LAMA", "manga").strip().lower()
+# Ajuste de tom + composição suave depois do LaMa (MANGA_AJUSTE_TOM=0 desliga)
+AJUSTE_TOM = os.environ.get("MANGA_AJUSTE_TOM", "1") != "0"
 LIMIAR_LISO = 14.0  # desvio padrão do anel abaixo disso = fundo liso
+
+# Ajuste de tom (valores de MangaTranslator, core/image/glyph_mask.py)
+TOM_JANELA_LISA = 7      # janela p/ decidir se o pixel é "liso"
+TOM_FAIXA_LISA = 12      # variação máxima (níveis) dentro da janela
+TOM_TOLERANCIA = 24      # só amostra onde LaMa e original já quase concordam
+TOM_MIN_AMOSTRAS = 16
 
 _lama = None
 _lama_dev = None
+_lama_mult = 8
 _lock = threading.Lock()
+_lock_inferencia = threading.Lock()  # uma inferência por vez no MPS
 
 
 def _clip(b, w, h):
@@ -235,17 +258,31 @@ def _residuo(limpo, mcrop, cor, liso, var, alt, ucrop):
     return cv2.dilate(mcrop, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
 
 
+def _carregar_big_lama() -> LamaGerador:
+    """Pesos do big-lama genérico (TorchScript) no mesmo gerador PyTorch."""
+    ts = torch.jit.load(str(LAMA), map_location="cpu")
+    p = "model.generator."
+    estado = {k[len(p):]: v for k, v in ts.state_dict().items() if k.startswith(p)}
+    modelo = LamaGerador()
+    modelo.load_state_dict(estado, strict=True)
+    return modelo.float().eval()
+
+
 def _carregar_lama():
-    global _lama, _lama_dev
+    """Carrega o LaMa uma vez só (thread-safe). Retorna (modelo, device)."""
+    global _lama, _lama_dev, _lama_mult
     with _lock:
         if _lama is None:
-            modelo = torch.jit.load(str(LAMA), map_location="cpu").eval()
+            if LAMA_MODELO != "big" and (LAMA_MANGA / "lama-manga.safetensors").exists():
+                modelo, _lama_mult = _carregar_manga(LAMA_MANGA)
+            else:
+                modelo, _lama_mult = _carregar_big_lama(), 8
             _lama_dev = "cpu"
             if torch.backends.mps.is_available():
                 try:
                     m2 = modelo.to("mps")
-                    x = torch.zeros(1, 3, 64, 64, device="mps")
-                    m2(x, torch.zeros(1, 1, 64, 64, device="mps"))
+                    with torch.no_grad():
+                        m2(torch.zeros(1, 3, 64, 64, device="mps"), torch.zeros(1, 1, 64, 64, device="mps"))
                     modelo, _lama_dev = m2, "mps"
                 except Exception:
                     modelo = modelo.to("cpu")
@@ -253,18 +290,94 @@ def _carregar_lama():
     return _lama, _lama_dev
 
 
-def _lama_inpaint(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+def _plano(img: np.ndarray, janela: int, faixa: int) -> np.ndarray:
+    """Pixels lisos: variação (máx - mín) na janela abaixo de `faixa` em todo canal."""
+    k = np.ones((janela, janela), np.uint8)
+    return (cv2.dilate(img, k) - cv2.erode(img, k)).reshape(img.shape[0], img.shape[1], -1).max(2) < faixa
+
+
+def _suprimir_ringing(rgb: np.ndarray, m: np.ndarray) -> np.ndarray:
+    """Troca o ringing fraco de JPEG/WebP colado na máscara pelo tom liso local.
+
+    O LaMa amplifica esses halos (2-3 níveis fora do papel) e desenha traços
+    escuros no buraco. Só mexe em pixels de baixo contraste perto de vizinhança
+    lisa, e só na ENTRADA do modelo (fora da máscara o original volta intacto).
+    Adaptado de MangaTranslator (Apache-2.0), _suppress_lama_boundary_ringing.
+    """
+    mu = m.astype(np.uint8)
+    banda = (cv2.dilate(mu, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) > 0) & ~m
+    if not banda.any():
+        return rgb
+    longe = cv2.dilate(mu, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) == 0
+    ref = (longe & _plano(rgb, 5, 7)).astype(np.float32)
+    if ref.sum() < 16:
+        return rgb
+    dens = cv2.GaussianBlur(ref, (0, 0), 8.0)
+    cor = cv2.GaussianBlur(rgb.astype(np.float32) * ref[..., None], (0, 0), 8.0) / np.maximum(dens, 1e-6)[..., None]
+    trocar = banda & (dens >= 0.25) & (np.abs(rgb.astype(np.float32) - cor).max(2) <= 12.0)
+    if not trocar.any():
+        return rgb
+    out = rgb.copy()
+    out[trocar] = np.clip(np.rint(cor[trocar]), 0, 255).astype(np.uint8)
+    return out
+
+
+def _ajustar_tom(antes: np.ndarray, depois: np.ndarray, amostras: np.ndarray, sigma: float) -> np.ndarray:
+    """`depois` (saída crua do LaMa, float) deslocado pelo desvio suave antes-depois.
+
+    O LaMa redesenha o papel/fundo alguns níveis fora do tom e levemente borrado;
+    colado só nas letras isso vira "mancha" onde estava o texto. O desvio é medido
+    só em pixels lisos (nos dois) fora da máscara onde o LaMa quase concorda com o
+    original, suavizado por uma gaussiana; longe das amostras cai no desvio global.
+    Adaptado de MangaTranslator (Apache-2.0), _match_tone.
+    """
+    plano = amostras & _plano(antes, TOM_JANELA_LISA, TOM_FAIXA_LISA) \
+        & _plano(np.clip(depois, 0, 255).astype(np.uint8), TOM_JANELA_LISA, TOM_FAIXA_LISA)
+    dif = antes.astype(np.float32) - depois
+    peso = (plano & (np.abs(dif).max(2) < TOM_TOLERANCIA)).astype(np.float32)
+    if peso.sum() < TOM_MIN_AMOSTRAS:
+        return depois
+    glob = (dif * peso[..., None]).sum((0, 1)) / peso.sum()
+    dens = cv2.GaussianBlur(peso, (0, 0), sigma)
+    local = cv2.GaussianBlur(dif * peso[..., None], (0, 0), sigma) / np.maximum(dens, 1e-6)[..., None]
+    confia = np.clip(dens / 0.05, 0.0, 1.0)[..., None]
+    return depois + confia * local + (1 - confia) * glob
+
+
+def _lama_inpaint(rgb: np.ndarray, mask: np.ndarray, alt: float | None = None) -> np.ndarray:
+    """Apaga `mask` (>127) com o LaMa. Fora da máscara devolve o original intacto.
+
+    Com AJUSTE_TOM: corrige o tom da saída crua e cola só na máscara (letras
+    dilatadas) com a borda interna suavizada, como composite_glyphs do
+    MangaTranslator (Apache-2.0). `alt` = altura da letra (escala do ajuste).
+    """
     modelo, dev = _carregar_lama()
-    h, w = mask.shape
-    ph, pw = (8 - h % 8) % 8, (8 - w % 8) % 8
-    img = np.pad(rgb, ((0, ph), (0, pw), (0, 0)), mode="reflect")
-    msk = np.pad(mask, ((0, ph), (0, pw)), mode="reflect")
+    m = mask > 127
+    h, w = m.shape
+    entrada = _suprimir_ringing(rgb, m) if AJUSTE_TOM else rgb
+    mult = _lama_mult
+    ph, pw = (-h) % mult, (-w) % mult
+    modo = "reflect" if h > ph and w > pw else "edge"
+    img = np.pad(entrada, ((0, ph), (0, pw), (0, 0)), mode=modo)
+    msk = np.pad(m, ((0, ph), (0, pw)), mode=modo)
     ti = torch.from_numpy(img).permute(2, 0, 1)[None].float().div(255).to(dev)
-    tm = (torch.from_numpy(msk)[None, None].float() > 127).float().to(dev)
-    with torch.no_grad():
-        out = modelo(ti, tm)[0].permute(1, 2, 0).cpu().numpy()
-    out = np.clip(out * 255, 0, 255).astype(np.uint8)[:h, :w]
-    return np.where(mask[..., None] > 127, out, rgb)
+    tm = torch.from_numpy(msk)[None, None].float().to(dev)
+    with torch.no_grad(), _lock_inferencia:
+        cru = modelo(ti, tm)[0].permute(1, 2, 0).float().cpu().numpy()
+    cru = cru[:h, :w] * 255.0
+    if not AJUSTE_TOM:
+        return np.where(m[..., None], np.clip(cru, 0, 255).round().astype(np.uint8), rgb)
+    a = alt if alt else 20.0
+    raio = max(2, int(a * 0.10))  # mesma escala da dilatação das letras
+    # amostra fora da máscara, com folga de 2 px (halo/serrilhado da letra)
+    longe = cv2.dilate(m.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) == 0
+    novo = _ajustar_tom(rgb, cru, longe, 3.0 * raio)
+    # borda interna suave: alfa sobe de 0 a 1 ao longo de meia dilatação p/ dentro
+    pena = max(1, raio // 2)
+    dist = cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 3)
+    alfa = np.clip(dist / pena, 0.0, 1.0)[..., None]
+    out = novo * alfa + rgb.astype(np.float32) * (1 - alfa)
+    return np.where(m[..., None], np.clip(out, 0, 255).round(), rgb).astype(np.uint8)
 
 
 def limpar(arr: np.ndarray, textos: list[dict]) -> tuple[np.ndarray, list[dict]]:
@@ -294,21 +407,22 @@ def limpar(arr: np.ndarray, textos: list[dict]) -> tuple[np.ndarray, list[dict]]
         if liso and util is not None:
             fora = (mcrop > 0) & (cv2.dilate(util[c[1]:c[3], c[0]:c[2]], np.ones((5, 5), np.uint8)) == 0)
             vaza = fora.sum() > 0.03 * max(1, (mcrop > 0).sum())
+        alt = float(np.median([l[3] - l[1] for l in (t.get("linhas") or [t["bbox"]])]))
         if liso and not vaza:
             limpo = cv2.inpaint(crop, mcrop, 5, cv2.INPAINT_TELEA)
             metodo = "opencv"
         else:
-            limpo = _lama_inpaint(crop, mcrop)
+            limpo = _lama_inpaint(crop, mcrop, alt)
             metodo = "lama"
         # dupla checagem: sobrou sombra/fantasma da letra? (barato; só refaz se precisar)
-        alt = float(np.median([l[3] - l[1] for l in (t.get("linhas") or [t["bbox"]])]))
+        # (com AJUSTE_TOM o resultado já vem com tom corrigido → menos 2ª passadas à toa)
         mcrop2 = _residuo(limpo, mcrop, cor, liso, var, alt,
                           util[c[1]:c[3], c[0]:c[2]] if util is not None else None)
         if mcrop2 is not None:
             if liso and not vaza:
                 limpo = cv2.inpaint(crop, mcrop2, 5, cv2.INPAINT_TELEA)
             else:
-                limpo = _lama_inpaint(crop, mcrop2)
+                limpo = _lama_inpaint(crop, mcrop2, alt)
             metodo += "+2"  # a máscara original segue p/ a análise de estilo
         out[c[1]:c[3], c[0]:c[2]] = limpo
         if util is None:

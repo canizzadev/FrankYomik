@@ -1,22 +1,16 @@
 {
- "_como_usar": "Coloque o arquivo .ttf/.otf em servidor/fontes/ e adicione o nome (sem extensão) na categoria certa. Em 'inclinacao', fontes já inclinadas (itálicas) com valor ~0.2. Apague fontes/perfis.json depois de mudar.",
+ "_como_usar": "Fonte solta: coloque o .ttf/.otf em servidor/fontes/ e ponha o nome do arquivo (sem extensão) na categoria. Família: crie a pasta servidor/fontes/<Familia>/ com os arquivos (Regular, Bold, Italic, BoldItalic...) e ponha só o nome da pasta na categoria; negrito/itálico são detectados sozinhos (tabela de nomes da fonte ou nome do arquivo). Papéis: fala (balões; itálico p/ pensamento/narração, negrito-itálico p/ grito e ênfase), manuscrito (texto à mão em caixa mista), terror e pincel (clima: no máximo 1 por capítulo), impacto (efeito sonoro solto), sistema (janelas/caixa mista limpa). A primeira fonte escolhida p/ cada papel fica travada na série (só na memória). 'reserva' = fontes usadas só se nenhuma da categoria servir. A ordem na lista não importa: vale a mais parecida com o original. Acento que a fonte não tem é montado (letra da fonte + sinal da fonte ou de uma parecida); só é pulada a fonte sem a letra-base. Em 'inclinacao', fontes já inclinadas (itálicas) com valor ~0.2 (vale arquivo ou família; itálico de família sem valor usa 0.2). perfis.json é refeito sozinho quando uma fonte muda; não precisa apagar. Reinicie o servidor depois de mudar.",
  "categorias": {
   "fala": [
-   "ComicNeue-Bold",
-   "ComicNeue-BoldItalic",
-   "ComicRelief-Bold",
-   "ShortStack-Regular",
-   "Kalam-Bold",
-   "PatrickHand-Regular",
-   "GochiHand-Regular",
-   "ArchitectsDaughter-Regular"
+   "AnimeAce2BB"
   ],
-  "pincel": [
-   "PermanentMarker-Regular",
-   "CaveatBrush-Regular",
-   "Knewave-Regular",
-   "SedgwickAveDisplay-Regular",
-   "RockSalt-Regular"
+  "manuscrito": [
+   "Clementine",
+   "PPHandwriting"
+  ],
+  "terror": [
+   "CastleDracustein",
+   "Creepster"
   ],
   "impacto": [
    "Bangers-Regular",
@@ -29,8 +23,23 @@
    "Rajdhani-SemiBold",
    "ChakraPetch-SemiBold"
   ],
-  "terror": [
-   "Creepster-Regular"
+  "pincel": [
+   "PermanentMarker-Regular",
+   "CaveatBrush-Regular",
+   "Knewave-Regular",
+   "SedgwickAveDisplay-Regular",
+   "RockSalt-Regular"
+  ],
+  "reserva": [
+   "KomikaHand",
+   "ComicNeue-Bold",
+   "ComicNeue-BoldItalic",
+   "ComicRelief-Bold",
+   "ShortStack-Regular",
+   "Kalam-Bold",
+   "PatrickHand-Regular",
+   "GochiHand-Regular",
+   "ArchitectsDaughter-Regular"
   ]
  },
  "inclinacao": {

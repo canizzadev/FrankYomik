@@ -27,3 +27,11 @@ __pycache__/
 node_modules/
 web-ext-artifacts/
 extensao/.amo-upload-uuid
+
+fontes-candidatas/
+servidor/fontes/**/*.ttf
+servidor/fontes/**/*.otf
+servidor/fontes/**/*.TTF
+servidor/fontes/**/*.OTF
+servidor/fontes/**/*.txt
+servidor/fontes/**/*.rtf

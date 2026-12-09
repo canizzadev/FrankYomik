@@ -95,15 +95,68 @@
   }
 
   // código do capítulo: hash do endereço, feito aqui. O servidor nunca vê o site.
+  async function hash16(texto) {
+    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
+    return Array.from(new Uint8Array(h)).slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   let codigoCapitulo = "", codigoDe = "";
   async function capitulo() {
     const end = location.origin + location.pathname;
     if (codigoDe !== end) {
-      const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(end));
-      codigoCapitulo = Array.from(new Uint8Array(h)).slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+      codigoCapitulo = await hash16(end);
       codigoDe = end;
     }
     return codigoCapitulo;
+  }
+
+  // ---------- série (p/ o glossário de nomes valer entre capítulos) ----------
+  // Endereço do capítulo sem a parte do capítulo:
+  //   /manga/nome/chapter-12 → /manga/nome      /nome-capitulo-12/ → /nome
+  //   /series/nome/12        → /series/nome     /en/x/nome/season-2-ep-30/viewer → /en/x/nome
+  // Se não sobrar nada que identifique a série (ex.: /chapter/<id>/1), devolve
+  // "" e o servidor usa o código do capítulo (nunca mistura séries diferentes).
+  // Também vira só um hash antes de sair do celular.
+  function caminhoSerie(pathname) {
+    const PALAVRA = "(?:chapters?|chap|ch|capitulos?|cap|cp|episodes?|episodios?|epis[oó]dio|eps?|vol(?:ume)?|v|seasons?|s|temporada|t|part(?:e)?|pages?|paginas?|pg|p|c|e|n|no)";
+    const LONGA = "(?:chapters?|chap|ch|capitulos?|cap|episodes?|episodios?|epis[oó]dio|ep|vol(?:ume)?|seasons?|temporada|part(?:e)?)";
+    const NUM = "\\d+(?:[.,_-]\\d+)?[a-z]?";
+    const fimNumerado = new RegExp(`(^|[-_. ])(${PALAVRA}[-_. ]?)?${NUM}$`, "i");
+    const segCapitulo = new RegExp(`^${LONGA}[-_. ]?\\d+([-_. ].*)?$`, "i");
+    const soPalavra = new RegExp(`^(${PALAVRA}|viewer|read|reader|ler|leitor|view|online|all-pages|full|webtoon-viewer)$`, "i");
+    const GENERICO = /^(manga|mangas|manhwa|manhua|comic|comics|series|serie|title|titles|webtoon|webtoons|obra|obras|read|ler|leitura|reader|online|book|books|novel|en|pt|pt-br|br|es|fr|de|it|chapter|chapters|capitulo|capitulos|episode|viewer)$/i;
+    let partes;
+    try { partes = decodeURIComponent(pathname || "").split("/"); } catch (e) { partes = (pathname || "").split("/"); }
+    const segs = partes.map((s) => s.trim().toLowerCase().replace(/\.(html?|php|aspx?)$/, "")).filter(Boolean);
+    let tirouNumero = false;
+    for (let guarda = 0; guarda < 20 && segs.length; guarda++) {
+      const ult = segs[segs.length - 1];
+      if (segCapitulo.test(ult)) { segs.pop(); tirouNumero = true; continue; }
+      if (soPalavra.test(ult)) { segs.pop(); continue; }
+      const m = ult.match(fimNumerado);
+      if (m) {
+        // número puro (sem "chapter", "ep"...) só sai uma vez: pode ser o id da série
+        if (!m[2] && tirouNumero) break;
+        const resto = ult.slice(0, m.index).replace(/[-_. ]+$/, "");
+        tirouNumero = true;
+        if (resto) segs[segs.length - 1] = resto; else segs.pop();
+        continue;
+      }
+      break;
+    }
+    if (!segs.length || segs.every((s) => GENERICO.test(s))) return "";
+    return "/" + segs.join("/");
+  }
+
+  let codigoSerie = "", serieDe = "";
+  async function serie() {
+    const end = location.origin + location.pathname;
+    if (serieDe !== end) {
+      const cam = caminhoSerie(location.pathname);
+      codigoSerie = cam ? await hash16("serie|" + location.origin + cam) : "";
+      serieDe = end;
+    }
+    return codigoSerie;
   }
 
   // ---------- fila (mais perto da tela primeiro; pedido manual na frente) ----------
@@ -148,6 +201,7 @@
         try {
           res = await browser.runtime.sendMessage({
             tipo: "traduzir", url: await enderecoParaEnviar(img, url), capitulo: await capitulo(),
+            serie: await serie(),
           });
         } catch (e) {
           res = { erro: "extensão atualizada: recarregue a página" };
