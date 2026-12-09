@@ -1,0 +1,42 @@
+{
+ "_como_usar": "Coloque o arquivo .ttf/.otf em servidor/fontes/ e adicione o nome (sem extensão) na categoria certa. Em 'inclinacao', fontes já inclinadas (itálicas) com valor ~0.2. Apague fontes/perfis.json depois de mudar.",
+ "categorias": {
+  "fala": [
+   "ComicNeue-Bold",
+   "ComicNeue-BoldItalic",
+   "ComicRelief-Bold",
+   "ShortStack-Regular",
+   "Kalam-Bold",
+   "PatrickHand-Regular",
+   "GochiHand-Regular",
+   "ArchitectsDaughter-Regular"
+  ],
+  "pincel": [
+   "PermanentMarker-Regular",
+   "CaveatBrush-Regular",
+   "Knewave-Regular",
+   "SedgwickAveDisplay-Regular",
+   "RockSalt-Regular"
+  ],
+  "impacto": [
+   "Bangers-Regular",
+   "LuckiestGuy-Regular",
+   "TitanOne-Regular",
+   "LilitaOne-Regular"
+  ],
+  "sistema": [
+   "Barlow-SemiBold",
+   "Rajdhani-SemiBold",
+   "ChakraPetch-SemiBold"
+  ],
+  "terror": [
+   "Creepster-Regular"
+  ]
+ },
+ "inclinacao": {
+  "ComicNeue-BoldItalic": 0.2,
+  "Knewave-Regular": 0.25,
+  "PermanentMarker-Regular": 0.08,
+  "Bangers-Regular": 0.1
+ }
+}

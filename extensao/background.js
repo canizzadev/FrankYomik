@@ -1,0 +1,70 @@
+// Fala com o servidor do Mac. Fica no background porque a página (https)
+// não pode chamar um endereço http; a extensão pode.
+
+const PADRAO = {
+  servidor: "",  // ex.: http://IP-DO-MAC-NO-TAILSCALE:8765 (configurado no menu)
+  token: "",
+  idioma: "pt-BR",
+  ligado: false,
+};
+
+async function config() {
+  const c = await browser.storage.local.get(PADRAO);
+  return { ...PADRAO, ...c };
+}
+
+async function baixar(url) {
+  const r = await fetch(url, { credentials: "include" });
+  if (!r.ok) throw new Error(`imagem HTTP ${r.status}`);
+  return await r.arrayBuffer();
+}
+
+async function traduzir({ url, capitulo }) {
+  const c = await config();
+  if (!c.servidor) throw new Error("configure o endereço do servidor no menu da extensão");
+  if (!c.token) throw new Error("configure a senha (token) no menu da extensão");
+  const bytes = await baixar(url);
+  const q = new URLSearchParams({ idioma: c.idioma, capitulo: capitulo || "" });
+  const r = await fetch(`${c.servidor.replace(/\/$/, "")}/traduzir?${q}`, {
+    method: "POST",
+    headers: { "X-Token": c.token, "Content-Type": "application/octet-stream" },
+    body: bytes,
+  });
+  if (r.status === 401) throw new Error("senha (token) errada");
+  if (!r.ok) throw new Error(`servidor HTTP ${r.status}`);
+  // devolve como texto (data: URL): passa entre as partes da extensão sem problema no Android
+  const blob = await r.blob();
+  const dataUrl = await new Promise((ok, erro) => {
+    const fr = new FileReader();
+    fr.onload = () => ok(fr.result);
+    fr.onerror = () => erro(new Error("falha ao ler resposta"));
+    fr.readAsDataURL(blob);
+  });
+  return {
+    dataUrl,
+    cache: r.headers.get("X-Cache"),
+    tempo: r.headers.get("X-Tempo"),
+    textos: r.headers.get("X-Textos"),
+  };
+}
+
+async function saude() {
+  const c = await config();
+  if (!c.servidor) throw new Error("preencha o endereço do servidor");
+  const r = await fetch(`${c.servidor.replace(/\/$/, "")}/saude`, {
+    cache: "no-store", headers: { "X-Token": c.token || "-" },
+  });
+  return await r.json();
+}
+
+browser.runtime.onMessage.addListener((msg) => {
+  if (msg.tipo === "traduzir") {
+    return traduzir(msg).catch((e) => ({ erro: String(e.message || e) }));
+  }
+  if (msg.tipo === "saude") {
+    return saude().catch((e) => ({ ok: false, erro: String(e.message || e) }));
+  }
+});
+
+// apaga a lista de sites das versões antigas (0.1.x): nada de site fica guardado
+browser.storage.local.remove("sites");

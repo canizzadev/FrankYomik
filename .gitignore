@@ -1,68 +1,29 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-
-# Output (generated images)
-output/
-
-# Server cache (bind-mounted from docker-compose)
-cache/
-
-# Webtoon downloaded images
-webtoon_data/
-
-# IDE
-.vscode/
-.idea/
-
-# Ollama models (bind-mounted from docker-compose)
-server/models/
-
-# Compiled binaries
-server/server
-server/frank_manga
-server/frank_yomik
-
-# Font archives and embedded repos
-server/fonts/*.zip
-server/fonts/genei-mirror/
-
-# Flutter
-client/.dart_tool/
-client/build/
-client/.flutter-plugins
-client/.flutter-plugins-dependencies
-client/.packages
-client/pubspec.lock
-
-# Android signing
-*.jks
-*.keystore
-client/android/key.properties
-client/android/app/*.jks
-client/android/app/*.keystore
-
-# AB test results
-server/tests/ab_*_results.json
-
-# Environment and secrets
+# segredos
 .env
-.kamal/
-
-# Cloudflare tunnel credentials
-.cloudflared/
-
-# Claude Code
-.claude/
-
-# Local tool artifacts
-.ai-jail
-.slim/deepwork/
-
-# Generated deployment provenance records
-/release-manifests/
-
-# Extension packaged artifacts
-extension/dist/
+# notas locais (caminhos, aparelhos, histórico pessoal)
+PLANO.md
+PROGRESSO.md
+# imagens de teste e saídas (conteúdo com direitos autorais — nunca publicar)
+amostras/
+saida/
+cache/
+# pesados / gerados
+modelos/
+dist/
+servidor/.venv/
+servidor/fontes/perfis.json
+# fontes: as livres são baixadas por servidor/fontes/baixar_fontes.sh;
+# fontes próprias (podem ser comerciais) ficam só no seu computador
+servidor/fontes/*.ttf
+servidor/fontes/*.otf
+servidor/fontes/*.TTF
+servidor/fontes/*.OTF
+servidor/fontes/OFL-*.txt
+# sistema
+.DS_Store
+__pycache__/
+*.pyc
+.playwright-mcp/
+node_modules/
+web-ext-artifacts/
+extensao/.amo-upload-uuid

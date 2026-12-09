@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; min-width: 280px; max-width: 420px; }
+  h1 { font-size: 16px; margin: 0 0 12px; }
+  .site { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+          padding: 12px; border-radius: 12px; background: rgba(127,127,127,.12); margin-bottom: 16px; }
+  .site b { display: block; word-break: break-all; }
+  .site small { opacity: .7; }
+  label { display: block; font-size: 13px; opacity: .8; margin: 12px 0 4px; }
+  input, select { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border-radius: 8px;
+                  border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; }
+  button { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 8px; border: 0; cursor: pointer;
+           min-height: 44px; }
+  #alternar { min-width: 96px; }
+  .on { background: #1f8a4c; color: #fff; }
+  .off { background: rgba(127,127,127,.25); color: inherit; }
+  .linha { display: flex; gap: 8px; margin-top: 16px; }
+  .linha button { flex: 1; background: rgba(127,127,127,.25); color: inherit; }
+  #status { margin-top: 10px; font-size: 13px; min-height: 18px; }
+  .ok { color: #1f8a4c; } .erro { color: #c0392b; }
+</style>
+</head>
+<body>
+  <h1>Tradutor de Manhwa</h1>
+
+  <div class="site">
+    <div><b>Tradução automática</b><small>Em qualquer site de quadrinho. Nenhum site é guardado.</small></div>
+    <button id="alternar" class="off">Desligado</button>
+  </div>
+
+  <label for="idioma">Traduzir para</label>
+  <select id="idioma">
+    <option value="pt-BR">Português (Brasil)</option>
+    <option value="en">English</option>
+    <option value="es">Español</option>
+    <option value="fr">Français</option>
+    <option value="de">Deutsch</option>
+    <option value="it">Italiano</option>
+    <option value="zh-Hans">中文 (简体)</option>
+    <option value="ja">日本語</option>
+    <option value="ko">한국어</option>
+  </select>
+
+  <label for="servidor">Endereço do servidor</label>
+  <input id="servidor" type="url" placeholder="http://IP-do-Mac-no-Tailscale:8765" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+
+  <label for="token">Senha (TRADUTOR_TOKEN do .env)</label>
+  <input id="token" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+
+  <div class="linha">
+    <button id="salvar">Salvar</button>
+    <button id="testar">Testar conexão</button>
+  </div>
+  <div id="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

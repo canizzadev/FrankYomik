@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teste manhwa</title><style>body{margin:0;background:#111} img.pg{display:block;width:100%;max-width:900px;height:auto;margin:0 auto}
+header{color:#eee;font:16px sans-serif;padding:16px}</style></head><body><header>Capítulo de teste</header>
+<img class="pg" data-src="/amostras/5a157a.webp" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="900" height="16000">
+<img class="pg" data-src="/amostras/9612d4.webp" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="900" height="15688">
+<img class="pg" data-src="/amostras/c78d79.webp" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="900" height="14288">
+<img class="pg" data-src="/amostras/365db6.webp" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="900" height="16375">
+<script>
+// lazy-load parecido com sites WordPress: troca data-src quando chega perto
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const i=e.target;i.src=i.dataset.src;io.unobserve(i);}}),{rootMargin:'1500px'});
+document.querySelectorAll('img.pg').forEach(i=>io.observe(i));
+</script></body></html>
