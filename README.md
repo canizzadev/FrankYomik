@@ -9,7 +9,8 @@ Celular (Firefox + extensão)  ──Tailscale──►  Mac (servidor)
                                                 1. detecta balões e texto (RT-DETR-v2)
                                                 2. lê o texto (Apple Vision)
                                                 3. traduz (DeepSeek, só o texto)
-                                                4. apaga o original (OpenCV / LaMa)
+                                                4. apaga o original (OpenCV / LaMa) e confere
+                                                   se sobrou sombra; se sobrou, apaga de novo
                                                 5. escreve a tradução no balão
           ◄──────── imagem traduzida ───────────┘
 ```
@@ -25,7 +26,10 @@ tradução para qualquer idioma.
   memória (até 12 tiras, por no máximo 1 hora) e somem ao reiniciar.
 - O endereço do site **nunca sai do celular**: o capítulo é identificado por um
   hash SHA-256 gerado na extensão. Sem registro de acessos.
-- A extensão não guarda lista de sites; só um liga/desliga geral.
+- A extensão não grava os sites que você visita. A única lista em disco é a de
+  "sites sem botão", montada por você e guardada só no celular. Os sites em que
+  você ligou a tradução ficam só na memória do Firefox, para o próximo capítulo
+  abrir traduzindo, e somem ao fechar o navegador.
 - A DeepSeek recebe **apenas o texto** dos balões (nunca a imagem nem o site).
 
 ## Requisitos
@@ -64,7 +68,18 @@ WEB_EXT_API_KEY=... WEB_EXT_API_SECRET=... npx web-ext sign --channel=unlisted
 No Firefox Android: Configurações → Sobre → tocar 5× no logo →
 Configurações → "Instalar extensão a partir de arquivo". No menu da extensão:
 endereço do servidor (IP do Mac no Tailscale, porta 8765), senha
-(`TRADUTOR_TOKEN`), idioma, liga/desliga.
+(`TRADUTOR_TOKEN`), idioma, botão liga/desliga e a lista de sites sem botão.
+
+Uso:
+- Tudo começa desligado. Em página com quadrinho aparece um botão discreto no
+  canto. Um toque traduz **da posição atual para baixo**: o que já foi lido fica
+  como está.
+- Com a tradução ligada, tocar no botão alterna entre original e traduzida.
+- O × desliga a tradução e esconde o botão naquele site, que entra na lista do
+  menu. Buscadores, vídeo e redes sociais já ficam de fora.
+- Segurar o dedo em qualquer imagem mostra "Traduzir imagem", que traduz só
+  aquela imagem. Segurar de novo enquanto o aviso está na tela abre o menu
+  normal do Firefox.
 
 ## Fontes
 

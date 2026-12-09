@@ -1,6 +1,16 @@
-// Acha as imagens do capítulo, manda traduzir as que estão perto da tela
-// (e as próximas), e troca pela versão traduzida. Liga/desliga é geral
-// (nenhuma lista de sites é guardada). Só mexe em imagens altas de quadrinho.
+// Tradutor de Manhwa — script da página.
+//
+// Tudo começa DESLIGADO. Em página com quadrinho (imagens altas) aparece um
+// botão discreto no canto:
+//   • toque no botão → traduz daqui pra baixo (o que já passou fica em inglês);
+//   • com a tradução ligada, toque → alterna original/traduzida;
+//   • × → desliga e esconde o botão neste site (vai pra lista do menu).
+// Segurar o dedo numa imagem qualquer → "Traduzir imagem" (só ela).
+// Segurar de novo enquanto o aviso está na tela → menu normal do Firefox.
+//
+// Nenhum site é gravado por conta própria: a lista de "sites sem botão" é só a
+// que VOCÊ monta (fica no celular). Os sites ligados nesta sessão ficam só na
+// memória do Firefox e somem ao fechar.
 (() => {
   if (window.__tradutorManhwa) return;
   window.__tradutorManhwa = true;
@@ -8,15 +18,37 @@
   const ADIANTE = 3;                // quantas imagens à frente traduzir
   const MARGEM = "0px 0px 4000px 0px"; // começa antes de aparecer na tela
   const ATRIBUTOS_LAZY = ["data-src", "data-lazy-src", "data-original", "data-url", "data-cfsrc"];
+  const HOST = location.hostname.replace(/^www\./, "");
 
-  let ativo = false;
+  // sites que nunca mostram o botão (buscadores, vídeo, redes, e-mail…)
+  const BLOQUEIO_PADRAO = [
+    "youtube.com", "youtu.be", "facebook.com", "instagram.com", "x.com", "twitter.com",
+    "tiktok.com", "whatsapp.com", "linkedin.com", "reddit.com", "wikipedia.org", "bing.com",
+    "duckduckgo.com", "search.brave.com", "yahoo.com", "netflix.com", "twitch.tv",
+    "github.com", "claude.ai", "chatgpt.com", "openai.com", "outlook.com", "live.com",
+    "mercadolivre.com.br", "spotify.com",
+  ];
+  const BLOQUEIO_REGEX = [/(^|\.)google\.[a-z.]+$/, /(^|\.)amazon\.[a-z.]+$/];
+
+  let ativo = false;                // tradução da página ligada
   let mostrandoOriginal = false;
-  const estado = new WeakMap();     // img → {fase, original, traduzida, erro}
+  let botaoPermitido = false;       // botão ligado no menu e site fora da lista
+  let temQuadrinho = false;         // a página tem imagem alta de quadrinho
+  const estado = new WeakMap();     // img → {fase, original, traduzida, erro, manual}
   let fila = [];
   let trabalhando = false;
   let ultimoErro = "";
 
-  // ---------- imagens candidatas ----------
+  function bloqueado(lista) {
+    const todos = BLOQUEIO_PADRAO.concat(lista || []);
+    if (BLOQUEIO_REGEX.some((r) => r.test(HOST))) return true;
+    return todos.some((s) => {
+      s = String(s).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+      return s && (HOST === s || HOST.endsWith("." + s));
+    });
+  }
+
+  // ---------- imagens ----------
   function urlDe(img) {
     const atual = img.currentSrc || img.src || "";
     if (atual && !atual.startsWith("data:") && !(img.complete && img.naturalWidth > 0 && img.naturalWidth < 50)) {
@@ -26,24 +58,40 @@
       const v = img.getAttribute(a);
       if (v && !v.startsWith("data:")) return new URL(v.trim(), location.href).href;
     }
-    return atual.startsWith("data:") ? "" : atual;
+    // data: de verdade (imagem embutida grande) também serve; placeholder minúsculo não
+    if (atual.startsWith("data:") && img.naturalWidth >= 100) return atual;
+    return "";
   }
 
-  function ehCandidata(img) {
-    const e = estado.get(img);
-    if (e && (e.fase === "ok" || e.fase === "fila" || e.fase === "traduzindo")) return false;
+  function ehQuadrinho(img) {
     const r = img.getBoundingClientRect();
     const larguraTela = Math.min(window.innerWidth, 900);
     if (r.width < larguraTela * 0.5 && r.width < 450) return false;
     if (img.complete && img.naturalWidth > 0) {
       if (img.naturalWidth < 300 || img.naturalHeight < 300) return false;
-      if (img.naturalHeight / img.naturalWidth < 1.2) return false; // só página/tira de quadrinho (alta)
+      if (img.naturalHeight / img.naturalWidth < 1.2) return false; // só página/tira (alta)
     }
     return !!urlDe(img);
   }
 
+  function ehCandidata(img) {
+    const f = estado.get(img)?.fase;
+    if (f === "ok" || f === "fila" || f === "traduzindo" || f === "pulada") return false;
+    return ehQuadrinho(img);
+  }
+
   function candidatas() {
     return Array.from(document.images).filter((img) => estado.get(img)?.fase === "ok" || ehCandidata(img));
+  }
+
+  // blob: só existe dentro da página → converte aqui (canvas) antes de mandar
+  async function enderecoParaEnviar(img, url) {
+    if (!url.startsWith("blob:")) return url;
+    if (!img.complete) await new Promise((ok) => img.addEventListener("load", ok, { once: true }));
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext("2d").drawImage(img, 0, 0);
+    return c.toDataURL("image/png");
   }
 
   // código do capítulo: hash do endereço, feito aqui. O servidor nunca vê o site.
@@ -58,16 +106,22 @@
     return codigoCapitulo;
   }
 
-  // ---------- fila (mais perto da tela primeiro) ----------
-  function enfileirar(img) {
-    if (!ativo || !ehCandidata(img)) return;
-    estado.set(img, { ...(estado.get(img) || {}), fase: "fila" });
+  // ---------- fila (mais perto da tela primeiro; pedido manual na frente) ----------
+  function enfileirar(img, manual = false) {
+    if (manual) {
+      const f = estado.get(img)?.fase;
+      if (f === "ok" || f === "fila" || f === "traduzindo") return;
+      if (!urlDe(img)) return;
+    } else if (!ativo || !ehCandidata(img)) return;
+    estado.set(img, { ...(estado.get(img) || {}), fase: "fila", manual });
     fila.push(img);
     atualizarSelo();
     processar();
   }
 
   function proxima() {
+    const m = fila.findIndex((img) => estado.get(img)?.manual);
+    if (m >= 0) return fila.splice(m, 1)[0];
     let melhor = -1, melhorDist = Infinity;
     fila.forEach((img, i) => {
       const top = img.getBoundingClientRect().top;
@@ -81,9 +135,11 @@
     if (trabalhando) return;
     trabalhando = true;
     try {
-      while (ativo && fila.length) {
+      while (fila.length) {
         const img = proxima();
         if (!img || !document.contains(img)) continue;
+        const manual = !!estado.get(img)?.manual;
+        if (!ativo && !manual) { estado.set(img, { fase: "nova" }); continue; }
         const url = urlDe(img);
         if (!url) { estado.set(img, { fase: "nova" }); continue; }
         estado.set(img, { ...(estado.get(img) || {}), fase: "traduzindo" });
@@ -91,20 +147,21 @@
         let res;
         try {
           res = await browser.runtime.sendMessage({
-            tipo: "traduzir", url, capitulo: await capitulo(),
+            tipo: "traduzir", url: await enderecoParaEnviar(img, url), capitulo: await capitulo(),
           });
         } catch (e) {
           res = { erro: "extensão atualizada: recarregue a página" };
         }
         if (!res || res.erro) {
           ultimoErro = res ? res.erro : "sem resposta da extensão: recarregue a página";
-          estado.set(img, { fase: "erro", erro: ultimoErro });
+          estado.set(img, { fase: "erro", erro: ultimoErro, manual });
+          if (manual) avisoImagem.erro(ultimoErro);
           atualizarSelo();
           continue;
         }
-        const blob = res.dataUrl; // data: URL pronta (vem do background)
-        estado.set(img, { fase: "ok", original: url, traduzida: blob });
+        estado.set(img, { fase: "ok", original: url, traduzida: res.dataUrl, manual });
         aplicar(img);
+        if (manual) avisoImagem.pronto(img);
         ultimoErro = "";
         atualizarSelo();
       }
@@ -118,7 +175,7 @@
   function aplicar(img) {
     const e = estado.get(img);
     if (!e || e.fase !== "ok") return;
-    const alvo = mostrandoOriginal || !ativo ? e.original : e.traduzida;
+    const alvo = mostrandoOriginal || (!ativo && !e.manual) ? e.original : e.traduzida;
     if (img.src === alvo) return;
     img.__tmTrocando = true;
     if (img.hasAttribute("srcset")) {
@@ -150,7 +207,9 @@
     img.__tmObservada = true;
     visao.observe(img);
     img.addEventListener("load", () => {
-      if (!ativo || img.__tmTrocando) return;
+      if (img.__tmTrocando) return;
+      procurarQuadrinho();
+      if (!ativo) return;
       if (!trabalhando && !fila.length) atualizarSelo();
       const e = estado.get(img);
       if (!e || e.fase === "nova" || e.fase === "erro") {
@@ -160,6 +219,7 @@
   }
 
   const mutacoes = new MutationObserver((ms) => {
+    let novas = false;
     for (const m of ms) {
       if (m.type === "attributes" && m.target.tagName === "IMG") {
         const img = m.target;
@@ -167,36 +227,47 @@
         if (e && e.fase === "ok" && !img.__tmTrocando && img.src !== e.traduzida) {
           if (img.src === e.original || urlDe(img) === e.original) {
             // lazy-load do site recolocou a original: devolve a traduzida
-            if (ativo && !mostrandoOriginal) aplicar(img);
+            if ((ativo || e.manual) && !mostrandoOriginal) aplicar(img);
           } else {
-            // o site trocou por OUTRA imagem: traduz de novo
+            // o site trocou por OUTRA imagem: traduz de novo (se a página estiver ligada)
             estado.set(img, { fase: "nova" });
             if (ativo) { visao.unobserve(img); visao.observe(img); }
           }
         }
       }
       for (const n of m.addedNodes || []) {
-        if (n.tagName === "IMG") observar(n);
-        else if (n.querySelectorAll) n.querySelectorAll("img").forEach(observar);
+        if (n.tagName === "IMG") { observar(n); novas = true; }
+        else if (n.querySelectorAll) n.querySelectorAll("img").forEach((i) => { observar(i); novas = true; });
       }
     }
+    if (novas) procurarQuadrinho();
   });
 
-  // ---------- indicador: anel de progresso discreto ----------
-  // Erro / modo original → pílula de texto (como antes). Tudo certo → anel
-  // cinza que vai ficando verde conforme as páginas do capítulo são
-  // traduzidas; completo → verde com ✓ e some. Parado no meio → some também.
-  // Toque no anel = alterna original/traduzida.
+  let timerProcura = null;
+  function procurarQuadrinho() {
+    if (temQuadrinho || timerProcura) return;
+    timerProcura = setTimeout(() => {
+      timerProcura = null;
+      temQuadrinho = Array.from(document.images).some(ehQuadrinho);
+      if (temQuadrinho) atualizarSelo();
+    }, 400);
+  }
+
+  // ---------- botão flutuante ----------
+  // Desligado: círculo com balãozinho (toque = traduzir daqui pra baixo) + ×.
+  // Ligado: anel que fica verde conforme as páginas ficam prontas; toque =
+  // original/traduzida. Pronto → ✓ e fica bem apagadinho, mas continua ali.
   const NS = "http://www.w3.org/2000/svg";
   const R = 13, C = 2 * Math.PI * R;
-  let selo, pilula, anel, arco, check, timerSumir = null;
+  let selo, pilula, anel, fundoAnel, trilho, arco, check, icone, fechar, timerSumir = null;
 
   function paginasCapitulo() {
     let total = 0, ok = 0;
     for (const img of document.images) {
-      const f = estado.get(img)?.fase;
-      if (f === "ok") { total++; ok++; }
-      else if (f === "fila" || f === "traduzindo" || ehCandidata(img)) total++;
+      const e = estado.get(img);
+      if (e?.manual) continue;
+      if (e?.fase === "ok") { total++; ok++; }
+      else if (e?.fase === "fila" || e?.fase === "traduzindo" || ehCandidata(img)) total++;
     }
     return { total, ok };
   }
@@ -213,10 +284,12 @@
     Object.assign(selo.style, {
       position: "fixed", right: "12px", bottom: "16px", zIndex: 2147483647,
       cursor: "pointer", userSelect: "none", transition: "opacity .4s ease",
-      opacity: "0", pointerEvents: "none",
+      opacity: "0", pointerEvents: "none", WebkitTapHighlightColor: "transparent",
     });
-    selo.title = "Toque para alternar original/traduzida";
-    selo.addEventListener("click", () => {
+    selo.addEventListener("click", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (!ativo) { ligar({ daquiPraBaixo: true }); return; }
+      if (ultimoErro) { ultimoErro = ""; reavaliarTudo(); atualizarSelo(); return; } // toque no erro = tentar de novo
       mostrandoOriginal = !mostrandoOriginal;
       aplicarTodas();
       atualizarSelo();
@@ -229,23 +302,53 @@
       background: "rgba(20,20,24,.78)", maxWidth: "70vw",
     });
 
-    anel = el("svg", { width: "36", height: "36", viewBox: "0 0 36 36" });
+    anel = el("svg", { width: "40", height: "40", viewBox: "0 0 36 36" });
     anel.style.display = "block";
-    anel.appendChild(el("circle", { cx: "18", cy: "18", r: "17", fill: "rgba(20,20,24,.55)" }));
-    anel.appendChild(el("circle", { cx: "18", cy: "18", r: String(R), fill: "none",
-      stroke: "rgba(255,255,255,.35)", "stroke-width": "3" }));
+    fundoAnel = el("circle", { cx: "18", cy: "18", r: "17", fill: "rgba(20,20,24,.6)" });
+    trilho = el("circle", { cx: "18", cy: "18", r: String(R), fill: "none",
+      stroke: "rgba(255,255,255,.35)", "stroke-width": "3" });
     arco = el("circle", { cx: "18", cy: "18", r: String(R), fill: "none", stroke: "#2ecc71",
       "stroke-width": "3", "stroke-linecap": "round", "stroke-dasharray": String(C),
       "stroke-dashoffset": String(C), transform: "rotate(-90 18 18)" });
     arco.style.transition = "stroke-dashoffset .35s ease";
-    anel.appendChild(arco);
     check = el("path", { d: "M11.5 18.5 l4.2 4.2 l8.3 -9", fill: "none", stroke: "#2ecc71",
       "stroke-width": "3", "stroke-linecap": "round", "stroke-linejoin": "round" });
     check.style.opacity = "0";
     check.style.transition = "opacity .25s ease";
-    anel.appendChild(check);
+    // ícone "traduzir": balão de fala com A
+    icone = el("g", {});
+    icone.appendChild(el("path", { d: "M9 11.5 h18 a2 2 0 0 1 2 2 v8 a2 2 0 0 1 -2 2 h-9 l-4 3.5 v-3.5 h-5 a2 2 0 0 1 -2 -2 v-8 a2 2 0 0 1 2 -2 z",
+      fill: "none", stroke: "#fff", "stroke-width": "1.8", "stroke-linejoin": "round" }));
+    const letra = el("text", { x: "18", y: "21.3", "text-anchor": "middle", fill: "#fff",
+      "font-size": "8.5", "font-weight": "700", "font-family": "system-ui, sans-serif" });
+    letra.textContent = "A";
+    icone.appendChild(letra);
+    anel.append(fundoAnel, trilho, arco, check, icone);
 
-    selo.append(pilula, anel);
+    // × pequeno no canto (área de toque maior que o desenho)
+    fechar = document.createElement("div");
+    Object.assign(fechar.style, {
+      position: "absolute", left: "-14px", top: "-14px", width: "28px", height: "28px",
+      display: "flex", alignItems: "center", justifyContent: "center",
+    });
+    const xis = document.createElement("div");
+    Object.assign(xis.style, {
+      width: "16px", height: "16px", borderRadius: "50%", background: "rgba(20,20,24,.75)",
+      color: "#fff", font: "700 12px/16px system-ui, sans-serif", textAlign: "center",
+    });
+    xis.textContent = "×";
+    fechar.appendChild(xis);
+    fechar.title = "Esconder neste site";
+    fechar.addEventListener("click", async (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      desligar();
+      browser.runtime.sendMessage({ tipo: "sessao", acao: "desligar", host: HOST }).catch(() => {});
+      const { bloqueados = [] } = await browser.storage.local.get({ bloqueados: [] });
+      if (!bloqueados.includes(HOST)) await browser.storage.local.set({ bloqueados: bloqueados.concat(HOST) });
+      // o storage.onChanged esconde o botão
+    });
+
+    selo.append(pilula, anel, fechar);
     document.documentElement.appendChild(selo);
   }
 
@@ -255,13 +358,16 @@
     selo.style.pointerEvents = "auto";
   }
 
-  function sumirDepois(ms) {
+  function esconder() {
+    if (!selo) return;
+    clearTimeout(timerSumir); timerSumir = null;
+    selo.style.opacity = "0";
+    selo.style.pointerEvents = "none";
+  }
+
+  function apagarDepois(ms, opacidade) {
     if (timerSumir) return;
-    timerSumir = setTimeout(() => {
-      timerSumir = null;
-      selo.style.opacity = "0";
-      selo.style.pointerEvents = "none";
-    }, ms);
+    timerSumir = setTimeout(() => { timerSumir = null; selo.style.opacity = String(opacidade); }, ms);
   }
 
   function modoPilula(texto, fundo) {
@@ -273,67 +379,201 @@
   }
 
   function atualizarSelo() {
-    if (!ativo) { if (selo) { selo.style.opacity = "0"; selo.style.pointerEvents = "none"; } return; }
+    if (!botaoPermitido || (!ativo && !temQuadrinho)) return esconder();
     criarSelo();
-    if (ultimoErro) return modoPilula("⚠ " + ultimoErro, "rgba(150,30,30,.88)");
-    if (mostrandoOriginal) return modoPilula("Original · toque p/ traduzir", "rgba(20,20,24,.78)");
+    if (ativo && ultimoErro) return modoPilula("⚠ " + ultimoErro + " · toque p/ tentar de novo", "rgba(150,30,30,.88)");
+    if (ativo && mostrandoOriginal) return modoPilula("Original · toque p/ traduzir", "rgba(20,20,24,.78)");
 
     pilula.style.display = "none";
     anel.style.display = "block";
+    if (!ativo) {                 // esperando você tocar
+      icone.style.display = ""; trilho.style.display = "none"; arco.style.display = "none";
+      check.style.opacity = "0";
+      selo.title = "Traduzir daqui pra baixo";
+      return mostrar(0.5);
+    }
+    icone.style.display = "none"; trilho.style.display = ""; arco.style.display = "";
+    selo.title = "Toque para alternar original/traduzida";
     const { total, ok } = paginasCapitulo();
-    if (!total) { selo.style.opacity = "0"; selo.style.pointerEvents = "none"; return; } // página comum
-    const p = Math.min(1, ok / total);
+    const p = total ? Math.min(1, ok / total) : 1;
     arco.setAttribute("stroke-dashoffset", String(C * (1 - p)));
     const pend = fila.length + (trabalhando ? 1 : 0);
-    if (p >= 1) {
+    if (p >= 1 && !pend) {
       check.style.opacity = "1";
       mostrar(0.5);
-      sumirDepois(1800);          // capítulo todo pronto: ✓ e some
+      apagarDepois(1800, 0.25);   // tudo pronto: ✓ e fica bem apagado (segue na tela)
     } else if (pend) {
       check.style.opacity = "0";
       mostrar(0.5);               // traduzindo: anel visível, discreto
     } else {
       check.style.opacity = "0";
-      sumirDepois(1500);          // em dia com a leitura: some até precisar de novo
+      apagarDepois(1500, 0.25);   // em dia com a leitura
     }
   }
 
-  // ---------- ligar/desligar por site ----------
-  function ligar() {
-    ativo = true;
+  // ---------- segurar numa imagem → "Traduzir imagem" ----------
+  const avisoImagem = (() => {
+    let caixa = null, alvo = null, timer = null, desde = 0;
+    function criar() {
+      if (caixa) return;
+      caixa = document.createElement("div");
+      Object.assign(caixa.style, {
+        position: "fixed", zIndex: 2147483647, display: "none", alignItems: "center", gap: "2px",
+        font: "600 14px/1 system-ui, sans-serif", color: "#fff", background: "rgba(20,20,24,.88)",
+        borderRadius: "999px", boxShadow: "0 2px 10px rgba(0,0,0,.4)", userSelect: "none",
+        WebkitTapHighlightColor: "transparent",
+      });
+      const bt = document.createElement("div");
+      Object.assign(bt.style, { padding: "12px 14px", cursor: "pointer" });
+      bt.textContent = "Traduzir imagem";
+      bt.addEventListener("click", (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        if (!alvo) return;
+        texto("Traduzindo…");
+        clearTimeout(timer); timer = null;
+        enfileirar(alvo, true);
+      });
+      const x = document.createElement("div");
+      Object.assign(x.style, { padding: "12px 14px 12px 6px", cursor: "pointer", opacity: ".75" });
+      x.textContent = "×";
+      x.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); fechar(); });
+      caixa.append(bt, x);
+      caixa.__bt = bt;
+      document.documentElement.appendChild(caixa);
+    }
+    function texto(t) { caixa.__bt.textContent = t; }
+    function fechar() {
+      clearTimeout(timer); timer = null;
+      if (caixa) caixa.style.display = "none";
+      alvo = null;
+    }
+    function abrir(img, x, y) {
+      criar();
+      alvo = img; desde = Date.now();
+      texto(estado.get(img)?.fase === "ok" ? "Já traduzida ✓" : "Traduzir imagem");
+      caixa.style.display = "flex";
+      const w = caixa.offsetWidth || 180, h = caixa.offsetHeight || 40;
+      caixa.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2)) + "px";
+      caixa.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, y - h - 24)) + "px";
+      clearTimeout(timer);
+      timer = setTimeout(fechar, 5000);
+    }
+    function aberto(img) { return caixa && caixa.style.display !== "none" && alvo === img; }
+    function pronto(img) {
+      if (alvo !== img) return;
+      texto("Pronto ✓");
+      timer = setTimeout(fechar, 1200);
+    }
+    function erro(msg) {
+      if (!caixa || !alvo) return;
+      texto("⚠ " + msg);
+      timer = setTimeout(fechar, 4000);
+    }
+    window.addEventListener("scroll", () => {
+      const f = alvo && estado.get(alvo)?.fase;
+      if (alvo && Date.now() - desde > 600 && f !== "fila" && f !== "traduzindo") fechar();
+    }, { passive: true });
+    return { abrir, aberto, pronto, erro, fechar };
+  })();
+
+  function imagemEm(ev) {
+    if (ev.target && ev.target.tagName === "IMG") return ev.target;
+    // sites que cobrem a imagem com uma camada transparente
+    const pts = document.elementsFromPoint ? document.elementsFromPoint(ev.clientX, ev.clientY) : [];
+    return pts.find((n) => n.tagName === "IMG") || null;
+  }
+
+  const toque = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  document.addEventListener("contextmenu", (ev) => {
+    if (!toque || !botaoPermitido) return;
+    const img = imagemEm(ev);
+    if (!img) return;
+    const r = img.getBoundingClientRect();
+    if (r.width < 120 || r.height < 80 || !urlDe(img)) return;
+    if (avisoImagem.aberto(img)) { avisoImagem.fechar(); return; } // 2º toque longo: menu normal
+    ev.preventDefault();
+    avisoImagem.abrir(img, ev.clientX, ev.clientY);
+  }, true);
+
+  // ---------- ligar/desligar ----------
+  let observando = false;
+  function comecarObservar() {
+    if (observando) return;
+    observando = true;
     document.querySelectorAll("img").forEach(observar);
     mutacoes.observe(document.documentElement, {
       childList: true, subtree: true, attributes: true, attributeFilter: ["src", "srcset"],
     });
-    // reavalia o que já está na tela
-    for (const img of document.images) { visao.unobserve(img); visao.observe(img); }
+  }
+
+  function reavaliarTudo() {
+    for (const img of document.images) {
+      if (estado.get(img)?.fase === "erro") estado.set(img, { fase: "nova" });
+      visao.unobserve(img); visao.observe(img);
+    }
+  }
+
+  function ligar({ daquiPraBaixo = false } = {}) {
+    if (ativo) return;
+    ativo = true;
+    mostrandoOriginal = false;
+    ultimoErro = "";
+    browser.runtime.sendMessage({ tipo: "sessao", acao: "ligar", host: HOST }).catch(() => {});
+    if (daquiPraBaixo) {
+      // o que já ficou pra trás (acima da tela) não é traduzido
+      for (const img of document.images) {
+        const e = estado.get(img);
+        if (e && e.fase === "ok") continue;
+        if (img.getBoundingClientRect().bottom < 0 && ehQuadrinho(img)) estado.set(img, { fase: "pulada" });
+      }
+    }
+    comecarObservar();
+    reavaliarTudo();
     aplicarTodas();
     atualizarSelo();
   }
 
   function desligar() {
     ativo = false;
-    fila.forEach((img) => estado.set(img, { fase: "nova" }));
-    fila = [];
-    aplicarTodas(); // volta às originais
+    fila = fila.filter((img) => {
+      if (estado.get(img)?.manual) return true;
+      estado.set(img, { fase: "nova" });
+      return false;
+    });
+    aplicarTodas(); // volta às originais (as traduzidas uma a uma continuam)
     atualizarSelo();
   }
 
   async function lerConfig() {
-    const { ligado = false } = await browser.storage.local.get({ ligado: false });
-    if (ligado && !ativo) ligar();
-    else if (!ligado && ativo) desligar();
+    const c = await browser.storage.local.get({ botao: true, bloqueados: [] });
+    botaoPermitido = !!c.botao && !bloqueado(c.bloqueados);
+    if (!botaoPermitido) {
+      if (ativo) desligar();
+      avisoImagem.fechar();
+      return esconder();
+    }
+    comecarObservar();
+    procurarQuadrinho();
+    // já ligou neste site nesta sessão do Firefox? (próximo capítulo) → liga sozinho
+    let ligadoNaSessao = false;
+    try { ligadoNaSessao = await browser.runtime.sendMessage({ tipo: "sessao", acao: "ver", host: HOST }); } catch (e) {}
+    if (ligadoNaSessao && !ativo) ligar({ daquiPraBaixo: true });
+    atualizarSelo();
   }
 
   browser.storage.onChanged.addListener((mud) => {
-    if (mud.ligado) lerConfig();
-    if (mud.idioma && ativo) {
-      // idioma mudou: retraduz tudo
+    if (mud.botao || mud.bloqueados) lerConfig();
+    if (mud.idioma) {
+      // idioma mudou: retraduz o que estava traduzido
       for (const img of document.images) {
         const e = estado.get(img);
-        if (e && e.fase === "ok") { img.__tmTrocando = true; img.src = e.original; img.__tmTrocando = false; estado.set(img, { fase: "nova" }); }
+        if (e && e.fase === "ok") {
+          img.__tmTrocando = true; img.src = e.original; img.__tmTrocando = false;
+          estado.set(img, { fase: "nova" });
+          if (e.manual) enfileirar(img, true);
+        }
       }
-      for (const img of document.images) { visao.unobserve(img); visao.observe(img); }
+      if (ativo) reavaliarTudo();
     }
   });
 

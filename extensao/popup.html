@@ -12,7 +12,9 @@
   .site b { display: block; word-break: break-all; }
   .site small { opacity: .7; }
   label { display: block; font-size: 13px; opacity: .8; margin: 12px 0 4px; }
-  input, select { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border-radius: 8px;
+  .dica { display: block; font-size: 12px; opacity: .65; margin-top: 4px; }
+  textarea { resize: vertical; }
+  input, select, textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border-radius: 8px;
                   border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; }
   button { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 8px; border: 0; cursor: pointer;
            min-height: 44px; }
@@ -29,7 +31,7 @@
   <h1>Tradutor de Manhwa</h1>
 
   <div class="site">
-    <div><b>Tradução automática</b><small>Em qualquer site de quadrinho. Nenhum site é guardado.</small></div>
+    <div><b>Botão nos sites</b><small>Toque no botão do canto p/ traduzir daqui pra baixo. Segure uma imagem p/ traduzir só ela.</small></div>
     <button id="alternar" class="off">Desligado</button>
   </div>
 
@@ -51,6 +53,10 @@
 
   <label for="token">Senha (TRADUTOR_TOKEN do .env)</label>
   <input id="token" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+
+  <label for="bloqueados">Sites sem botão (um por linha)</label>
+  <textarea id="bloqueados" rows="4" placeholder="exemplo.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+  <small class="dica">O × do botão adiciona o site aqui. Google, YouTube, redes sociais e buscadores já ficam de fora. Essa lista fica só no seu celular.</small>
 
   <div class="linha">
     <button id="salvar">Salvar</button>

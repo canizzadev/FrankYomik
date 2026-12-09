@@ -5,8 +5,14 @@ const PADRAO = {
   servidor: "",  // ex.: http://IP-DO-MAC-NO-TAILSCALE:8765 (configurado no menu)
   token: "",
   idioma: "pt-BR",
-  ligado: false,
+  botao: true,       // botão flutuante nos sites (desligado = extensão quieta)
+  bloqueados: [],    // sites onde o botão não aparece (escolhidos por você, ficam só no celular)
 };
+
+// Sites onde você ligou a tradução NESTA sessão do Firefox: só na memória,
+// nunca vai pro disco. Fechou o Firefox, esquece. Serve p/ o próximo capítulo
+// do mesmo site já abrir traduzindo.
+const sessao = new Set();
 
 async function config() {
   const c = await browser.storage.local.get(PADRAO);
@@ -61,10 +67,15 @@ browser.runtime.onMessage.addListener((msg) => {
   if (msg.tipo === "traduzir") {
     return traduzir(msg).catch((e) => ({ erro: String(e.message || e) }));
   }
+  if (msg.tipo === "sessao") {
+    if (msg.acao === "ligar") sessao.add(msg.host);
+    if (msg.acao === "desligar") sessao.delete(msg.host);
+    return Promise.resolve(sessao.has(msg.host));
+  }
   if (msg.tipo === "saude") {
     return saude().catch((e) => ({ ok: false, erro: String(e.message || e) }));
   }
 });
 
-// apaga a lista de sites das versões antigas (0.1.x): nada de site fica guardado
-browser.storage.local.remove("sites");
+// limpa chaves de versões antigas ("sites" da 0.1.x, "ligado" da 0.2.x)
+browser.storage.local.remove(["sites", "ligado"]);

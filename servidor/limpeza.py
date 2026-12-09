@@ -183,6 +183,15 @@ def mascara_letras(arr, linhas, bbox_txt, cor, liso: bool, util: np.ndarray | No
         x, y, cw, ch, _a = stats[i]
         if x <= 0 or y <= 0 or x + cw >= ww or y + ch >= hh:
             tinta[rot == i] = 0  # encosta na borda: contorno/desenho, não letra
+    # crescimento por histerese: sombra, brilho e serrilhado em volta das letras são
+    # "tinta fraca" — só entram se estiverem colados numa letra (senão sobra fantasma)
+    if tinta.any():
+        fraco = (_distancia(sub, cor) > (14.0 if liso else max(22.0, 0.55 * limiar))).astype(np.uint8)
+        r = max(2, int(alt * 0.22))
+        perto = cv2.dilate(tinta, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+        if liso and util is not None:
+            perto &= (util[R[1]:R[3], R[0]:R[2]] > 0).astype(np.uint8)
+        tinta = tinta | (fraco & perto)
     k = max(2, int(alt * (0.06 if liso else 0.10)))
     tinta = cv2.dilate(tinta * 255, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
     if not liso and tinta.mean() / 255 > 0.85:  # textura forte demais: apaga a região toda
@@ -195,6 +204,35 @@ def mascara_letras(arr, linhas, bbox_txt, cor, liso: bool, util: np.ndarray | No
             tinta[max(0, b[1] - R[1]):max(0, b[3] - R[1]), max(0, b[0] - R[0]):max(0, b[2] - R[0])] = 255
     m[R[1]:R[3], R[0]:R[2]] = tinta
     return m
+
+
+def _residuo(limpo, mcrop, cor, liso, var, alt, ucrop):
+    """Confere a limpeza. Retorna máscara maior para 2ª passada, ou None se ficou limpo.
+
+    Fundo liso: pixels perto das letras que ainda destoam da cor do balão.
+    Fundo com textura: a mancha onde estavam as letras ficou com cor média diferente
+    do entorno (fantasma borrado da letra/sombra).
+    """
+    r = max(3, int(alt * 0.3))
+    el = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    zona = cv2.dilate(mcrop, el) > 0
+    if liso:
+        if ucrop is not None:
+            zona &= ucrop > 0
+        res = zona & (_distancia(limpo, cor) > 10)
+        if res.sum() < max(4, 0.0005 * zona.sum()):
+            return None
+        extra = cv2.dilate(res.astype(np.uint8) * 255, np.ones((5, 5), np.uint8))
+        return np.maximum(mcrop, extra)
+    anel = (cv2.dilate(zona.astype(np.uint8), el) > 0) & ~zona
+    if anel.sum() < 50 or zona.sum() < 50:
+        return None
+    dentro = limpo[mcrop > 0].astype(np.float32).mean(0)
+    fora = limpo[anel].astype(np.float32).mean(0)
+    if np.linalg.norm(dentro - fora) <= max(8.0, 0.3 * var):
+        return None
+    k = max(3, int(alt * 0.15))
+    return cv2.dilate(mcrop, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1)))
 
 
 def _carregar_lama():
@@ -262,6 +300,16 @@ def limpar(arr: np.ndarray, textos: list[dict]) -> tuple[np.ndarray, list[dict]]
         else:
             limpo = _lama_inpaint(crop, mcrop)
             metodo = "lama"
+        # dupla checagem: sobrou sombra/fantasma da letra? (barato; só refaz se precisar)
+        alt = float(np.median([l[3] - l[1] for l in (t.get("linhas") or [t["bbox"]])]))
+        mcrop2 = _residuo(limpo, mcrop, cor, liso, var, alt,
+                          util[c[1]:c[3], c[0]:c[2]] if util is not None else None)
+        if mcrop2 is not None:
+            if liso and not vaza:
+                limpo = cv2.inpaint(crop, mcrop2, 5, cv2.INPAINT_TELEA)
+            else:
+                limpo = _lama_inpaint(crop, mcrop2)
+            metodo += "+2"  # a máscara original segue p/ a análise de estilo
         out[c[1]:c[3], c[0]:c[2]] = limpo
         if util is None:
             util = area_util_forma(out, t["bbox"], t.get("balao"), cor)
